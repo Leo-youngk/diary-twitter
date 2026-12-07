@@ -3,15 +3,26 @@
 @tailwind utilities;
 
 :root {
-  /* RGB channels — used by Tailwind for opacity variants (bg-x-blue/10 etc.) */
-  --color-x-blue: 29 155 240;        /* #1d9bf0 twitter blue */
-  --color-x-blue-hover: 26 140 216;  /* #1a8cd8 */
-  --color-x-gray: 113 118 123;       /* #71767b */
+  /* RGB channels — used by Tailwind for opacity variants (bg-x-blue/10, border-x-border/80, etc.) */
+  --rgb-x-dark: 0 0 0;
+  --rgb-x-darker: 17 18 20;
+  --rgb-x-fg: 237 238 240;
+  --rgb-x-border: 30 32 36;
+  --rgb-x-hover: 13 14 16;
+  --rgb-x-search: 24 26 30;
+  --color-x-blue: 0 113 227;         /* Apple/Linear calm cobalt #0071e3 */
+  --color-x-blue-hover: 0 98 204;
+  --color-x-gray: 110 116 123;       /* Balanced muted secondary ink */
 
-  /* Nav pill surface, per theme; the fallback is dark. */
-  --nav-bg: rgba(22, 24, 28, 0.72);
-  --nav-border: rgba(255, 255, 255, 0.10);
-  --nav-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  /* Motion physics tokens */
+  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Nav bar glass surface, per theme; fallback is dark. */
+  --nav-bg: rgba(18, 19, 22, 0.78);
+  --nav-border: rgba(255, 255, 255, 0.09);
+  --nav-shadow: 0 8px 28px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.24);
+  --sheet-shadow: 0 16px 48px rgba(0, 0, 0, 0.42);
 
   /* Reading font scale — multiplies post and reply text sizes. Set on <html>
      by the font-size setting; 1 = 中 (default). */
@@ -20,60 +31,87 @@
 
 html.dark {
   --color-x-dark: #000000;
-  --color-x-darker: #16181c;
-  --color-x-fg: #e7e9ea;
-  --color-x-border: #2f3336;
-  --color-x-hover: #080808;
-  --color-x-search: #202327;
+  --color-x-darker: #111214;
+  --color-x-fg: #edeef0;
+  --color-x-border: #23262b;
+  --color-x-hover: #0d0e10;
+  --color-x-search: #181a1e;
+  --rgb-x-dark: 0 0 0;
+  --rgb-x-darker: 17 18 20;
+  --rgb-x-fg: 237 238 240;
+  --rgb-x-border: 35 38 43;
+  --rgb-x-hover: 13 14 16;
+  --rgb-x-search: 24 26 30;
+  --color-x-blue: 56 152 255;
+  --color-x-blue-hover: 38 136 245;
+  --color-x-gray: 138 143 152;
 
-  --nav-bg: rgba(22, 24, 28, 0.72);
-  --nav-border: rgba(255, 255, 255, 0.10);
-  --nav-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  --nav-bg: rgba(18, 19, 22, 0.78);
+  --nav-border: rgba(255, 255, 255, 0.09);
+  --nav-shadow: 0 8px 28px rgba(0, 0, 0, 0.46), 0 1px 2px rgba(0, 0, 0, 0.28);
+  --sheet-shadow: 0 20px 56px rgba(0, 0, 0, 0.65);
 }
 
+/* ── 纯白浅色主题 (Notion × Apple) ─────────────────────────────────────────── */
 html.light {
   --color-x-dark: #ffffff;
-  --color-x-darker: #f7f9f9;
-  --color-x-fg: #0f1419;
-  --color-x-border: #eff3f4;
-  --color-x-hover: #f7f9f9;
-  --color-x-search: #eff3f4;
+  --color-x-darker: #f7f7f8;
+  --color-x-fg: #111315;
+  --color-x-border: #ebebed;
+  --color-x-hover: #f9f9fa;
+  --color-x-search: #f2f3f5;
+  --rgb-x-dark: 255 255 255;
+  --rgb-x-darker: 247 247 248;
+  --rgb-x-fg: 17 19 21;
+  --rgb-x-border: 235 235 237;
+  --rgb-x-hover: 249 249 250;
+  --rgb-x-search: 242 243 245;
+  --color-x-blue: 0 113 227;
+  --color-x-blue-hover: 0 96 196;
+  --color-x-gray: 104 112 118;
 
-  --nav-bg: rgba(255, 255, 255, 0.78);
-  --nav-border: rgba(0, 0, 0, 0.08);
-  --nav-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+  --nav-bg: rgba(255, 255, 255, 0.84);
+  --nav-border: rgba(17, 19, 21, 0.08);
+  --nav-shadow: 0 8px 28px rgba(17, 19, 21, 0.08), 0 1px 3px rgba(17, 19, 21, 0.05);
+  --sheet-shadow: 0 18px 48px rgba(17, 19, 21, 0.14);
 }
 
-/* ── 禅意主题 ────────────────────────────────────────────────────────────────
- * 米白背景 + 苔绿强调色。x-blue / x-gray 在此覆写，Tailwind 的 text-x-blue 等自动跟随。
- */
+/* ── 禅意主题 (温润宣纸 + 沉静苔绿) ───────────────────────────────────────── */
 html.zen {
-  --color-x-dark: #f5f0e8;         /* 米白主背景 */
-  --color-x-darker: #ede8de;       /* 略深一度，卡片/次级背景 */
-  --color-x-fg: #2d2a24;           /* 暖深棕前景 */
-  --color-x-border: #d4cdbf;       /* 土色边框 */
-  --color-x-hover: #e6e0d4;        /* 按下状态 */
-  --color-x-search: #e4ddd2;       /* 占位/输入底色 */
-  --color-x-blue: 90 138 114;      /* 苔绿 #5a8a72 */
-  --color-x-blue-hover: 74 122 98; /* 深苔绿 #4a7a62 */
-  --color-x-gray: 138 128 112;     /* 暖灰 #8a8070 */
+  --color-x-dark: #f5f0e8;         /* 米白宣纸主背景 */
+  --color-x-darker: #ede7dc;       /* 略深一度，温和次级表面 */
+  --color-x-fg: #26231d;           /* 温润深墨前景 */
+  --color-x-border: #dfd8ca;       /* 轻柔土色发丝分割线 */
+  --color-x-hover: #efe9de;        /* 轻触反馈 */
+  --color-x-search: #e7e0d3;       /* 输入/占位底色 */
+  --rgb-x-dark: 245 240 232;
+  --rgb-x-darker: 237 231 220;
+  --rgb-x-fg: 38 35 29;
+  --rgb-x-border: 223 216 202;
+  --rgb-x-hover: 239 233 222;
+  --rgb-x-search: 231 224 211;
+  --color-x-blue: 79 125 101;      /* 沉静苔绿 #4f7d65 */
+  --color-x-blue-hover: 64 109 86; /* 深苔绿 #406d56 */
+  --color-x-gray: 125 116 101;     /* 暖石灰 #7d7465 */
 
-  --nav-bg: rgba(245, 240, 232, 0.80);
-  --nav-border: rgba(45, 42, 36, 0.10);
-  --nav-shadow: 0 6px 24px rgba(90, 76, 50, 0.16);
+  --nav-bg: rgba(245, 240, 232, 0.84);
+  --nav-border: rgba(38, 35, 29, 0.09);
+  --nav-shadow: 0 8px 28px rgba(64, 52, 34, 0.12), 0 1px 3px rgba(64, 52, 34, 0.06);
+  --sheet-shadow: 0 18px 48px rgba(64, 52, 34, 0.18);
 }
 
-/* Single-series chart marks. The zen accent (#5a8a72) reads grey as a bar, so
- * charts use a more saturated step of the same green (validated vs #f5f0e8). */
-:root, html.dark, html.light { --chart-bar: #1d9bf0; }
-html.zen { --chart-bar: #2f8a5c; }
+/* Single-series chart marks. The zen accent reads understated as a bar, so
+ * charts use a clear step of the same botanical green (validated vs #f5f0e8). */
+:root, html.light { --chart-bar: #0071e3; --chart-soft: rgba(0, 113, 227, 0.14); }
+html.dark { --chart-bar: #3898ff; --chart-soft: rgba(56, 152, 255, 0.16); }
+html.zen { --chart-bar: #36805a; --chart-soft: rgba(54, 128, 90, 0.16); }
 
 /* Background must live on the <html> root, not just <body>: iOS paints the
  * opaque status-bar strip (and any safe-area gutter) from the root box. */
 html.dark { color-scheme: dark; background-color: #000000; }
 html.light { color-scheme: light; background-color: #ffffff; }
 html.zen { color-scheme: light; background-color: #f5f0e8; }
-html.dark body { background-color: #000000; color: var(--color-x-fg); }
+html.dark body { background-color: #000000; color: var(--color-x-fg); letter-spacing: 0.005em; }
 html.light body { background-color: #ffffff; color: var(--color-x-fg); }
 html.zen body { background-color: #f5f0e8; color: var(--color-x-fg); }
 
@@ -263,5 +301,9 @@ select {
  * never hold focus and push the page up for a keyboard. */
 .overlay { visibility: hidden; opacity: 0; transition: opacity 0.2s ease, visibility 0s linear 0.2s; }
 .overlay.open { visibility: visible; opacity: 1; transition: opacity 0.2s ease, visibility 0s; }
-.sheet { transform: translateY(100%); transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1); }
+.sheet { transform: translateY(100%); transition: transform 0.28s var(--ease-ios); }
 .overlay.open .sheet { transform: translateY(0); }
+@media (min-width: 768px) {
+  .sheet { transform: scale(0.96) translateY(8px); opacity: 0; transition: transform 0.22s var(--ease-ios), opacity 0.18s ease; }
+  .overlay.open .sheet { transform: scale(1) translateY(0); opacity: 1; }
+}

@@ -10,12 +10,15 @@ export type FontSize = 'small' | 'medium' | 'large' | 'xlarge';
 export type FontFamily = 'system' | 'noto' | 'song';
 /** What slides away while scrolling down: header and tab bar, only the header, or nothing. */
 export type ScrollChrome = 'both' | 'header' | 'none';
+/** Standard Twitter timeline or quiet immersive reading mode without repeated avatars/handles. */
+export type ReadingMode = 'twitter' | 'focus';
 
 interface Preferences {
   theme: Theme;
   fontSize: FontSize;
   font: FontFamily;
   chrome: ScrollChrome;
+  readingMode: ReadingMode;
 }
 
 const SCALE: Record<FontSize, number> = { small: 0.9, medium: 1, large: 1.15, xlarge: 1.3 };
@@ -37,6 +40,7 @@ let prefs: Preferences = {
   font: read('diary-font', ['system', 'noto', 'song'] as const, 'system', false),
   // Only the header by default: a fast flick stayed smoother with the tab bar still.
   chrome: read('diary-scroll-chrome', ['both', 'header', 'none'] as const, 'header', false),
+  readingMode: read('diary-reading-mode', ['twitter', 'focus'] as const, 'twitter', false),
 };
 const listeners = new Set<() => void>();
 
@@ -71,6 +75,7 @@ export function setPreference<K extends keyof Preferences>(key: K, value: Prefer
     if (key === 'fontSize') localStorage.setItem('diary-font-size', JSON.stringify(value));
     if (key === 'font') localStorage.setItem('diary-font', String(value));
     if (key === 'chrome') localStorage.setItem('diary-scroll-chrome', String(value));
+    if (key === 'readingMode') localStorage.setItem('diary-reading-mode', String(value));
   } catch { /* applies for this session */ }
   apply();
   listeners.forEach((listener) => listener());

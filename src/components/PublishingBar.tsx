@@ -42,14 +42,13 @@ function Bar({ item }: { item: Publication }) {
     <div
       role="progressbar"
       aria-label={progress.message}
-      className={cn('absolute inset-x-0 top-0 h-[3px] transition-opacity duration-500', progress.done && 'opacity-0 delay-300')}
+      className={cn('absolute inset-x-0 top-0 h-[2px] transition-opacity duration-500', progress.done && 'opacity-0 delay-300')}
     >
       <div
         key={stage}
-        className={cn('publish-creep h-full origin-left', offline ? 'bg-x-gray' : 'bg-x-blue')}
+        className={cn('publish-creep h-full origin-left', offline ? 'bg-x-gray/60' : 'bg-x-blue')}
         style={{ '--from': from, '--to': to, animationDuration: `${ms}ms`, animationPlayState: offline ? 'paused' : 'running' } as React.CSSProperties}
       />
-      {offline && <span className="absolute right-3 top-2 rounded-full bg-x-darker px-2 py-0.5 text-[11px] text-x-gray">等待网络</span>}
     </div>
   );
 }

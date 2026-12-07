@@ -4,14 +4,30 @@ import { sendXCommand } from '@/data/actions';
 import type { XPostRow } from '@/lib/schema';
 
 /**
- * Saved posts have an explicit send action. An accepted request shows its
- * current stage, and a failure stays here with its retry.
+ * Active delivery progress and failure recovery stay visible inline.
+ * Unsynced private thoughts remain quiet in the feed (showUnsynced=false)
+ * and expose explicit sync in PostDetail (showUnsynced=true) and PostMenu.
  */
-export default function XDeliveryStatus({ id, requested, x, canSync = false }: { id: string; requested: boolean; x: XPostRow | null; table?: 'posts' | 'replies'; canSync?: boolean }) {
-  if (canSync && !requested && !x) return (
-    <p className="mt-1.5 text-[12px] text-x-gray" onClick={(event) => event.stopPropagation()}>
-      未同步 X
-      <button type="button" onClick={() => syncPostToX(id)} className="ml-2 font-semibold text-x-blue">同步到 X</button>
+export default function XDeliveryStatus({
+  id,
+  requested,
+  x,
+  canSync = false,
+  showUnsynced = false,
+}: {
+  id: string;
+  requested: boolean;
+  x: XPostRow | null;
+  table?: 'posts' | 'replies';
+  canSync?: boolean;
+  showUnsynced?: boolean;
+}) {
+  if (showUnsynced && canSync && !requested && !x) return (
+    <p className="mt-2 text-[12px] text-x-gray" onClick={(event) => event.stopPropagation()}>
+      仅保存在日记本
+      <button type="button" onClick={() => syncPostToX(id)} className="ml-2 font-medium text-x-blue hover:underline">
+        同步到 X
+      </button>
     </p>
   );
   if (x?.command === 'send' || (requested && (!x || ['queued', 'sending', 'publishing'].includes(x.state)))) return (

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { signIn, type SignInResult } from '@/data/auth';
-import { XLogo } from './Icon';
+import { JournalMark } from './Icon';
 
 const MESSAGES: Partial<Record<SignInResult, string>> = {
   wrong: '口令不对，再试一次',
@@ -30,10 +30,12 @@ export default function LockScreen() {
 
   return (
     <div className="flex h-full items-center justify-center bg-x-dark px-8">
-      <form onSubmit={(event) => { void submit(event); }} className="-mt-16 w-full max-w-[340px]">
-        <XLogo size={34} className="mx-auto" />
-        <h1 className="mt-7 text-center text-[24px] font-bold">输入口令</h1>
-        <p className="mt-2 text-center text-[15px] leading-relaxed text-x-gray">每台设备只需一次，之后自动同步</p>
+      <form onSubmit={(event) => { void submit(event); }} className="-mt-12 w-full max-w-[320px]">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-x-border bg-x-darker text-x-fg">
+          <JournalMark size={24} />
+        </div>
+        <h1 className="mt-6 text-center text-[22px] font-semibold tracking-tight text-x-fg">随想</h1>
+        <p className="mt-1.5 text-center text-[14px] leading-relaxed text-x-gray">每台设备输入一次口令，之后自动同步</p>
         {/* Lets iCloud Keychain / the browser save the passphrase and fill it on the next device. */}
         <input type="text" name="username" autoComplete="username" value="随想" readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
         <input
@@ -42,17 +44,17 @@ export default function LockScreen() {
           autoComplete="current-password"
           value={value}
           onChange={(event) => { setValue(event.target.value); setError(''); }}
-          placeholder="口令"
+          placeholder="输入口令"
           aria-label="口令"
-          className="mt-8 h-12 w-full rounded-xl border border-x-border bg-x-darker px-4 text-[17px] outline-none placeholder:text-x-gray focus:border-x-blue"
+          className="mt-7 h-11 w-full rounded-xl border border-x-border bg-x-darker/70 px-3.5 text-[16px] text-x-fg outline-none transition-colors placeholder:text-x-gray/75 focus:border-x-blue focus:bg-x-dark"
         />
-        <p className="mt-2 min-h-[20px] text-[14px] text-x-danger" role="alert">{error}</p>
+        <p className="mt-2 min-h-[20px] text-[13px] text-x-danger" role="alert">{error}</p>
         <button
           type="submit"
           disabled={!value.trim() || busy}
-          className="pressable mt-2 h-12 w-full rounded-full bg-x-fg text-[16px] font-bold text-x-dark disabled:opacity-40"
+          className="pressable mt-1.5 h-11 w-full rounded-xl bg-x-fg text-[15px] font-medium text-x-dark transition-opacity disabled:opacity-35"
         >
-          {busy ? '正在验证…' : '进入'}
+          {busy ? '正在验证…' : '解锁进入'}
         </button>
       </form>
     </div>

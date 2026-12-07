@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import TextareaAutosize from 'react-textarea-autosize';
 import type { InferActivityParams } from '@stackflow/config';
 import { guardDesktopPanel } from '@/app/desktopPanel';
+import { haptic } from '@/app/haptics';
 import { toast } from '@/app/toast';
 import { publishPost, publishReply } from '@/app/publish';
 import { releaseKeyboard } from '@/app/keyboard';
@@ -112,25 +113,22 @@ export default function Composer({ params, onClose, embedded = false, activityId
   const target = mode === 'edit' ? editing : mode === 'reply' ? replyingTo : null;
   const missing = mode !== 'new' && !target;
 
-  // What happens on X, shown before publishing rather than discovered after.
+  // Platform warnings only appear for selected targets — zero clutter while writing privately.
   const xBound = text.length > 0 && (mode === 'new' ? toX : mode === 'reply' && Boolean(replyingTo?.xSync) && xEnabled);
   const xFits = fitsOnX(text) && thread.every(fitsOnX);
   let xNote: { text: string; warn: boolean } | null = null;
   if (xBound && !xFits) {
     xNote = { text: '超过 X Premium 的 25,000 计数参考，仍会提交同步，结果以 X 返回为准', warn: true };
   } else if (xBound && thread.length > 0) {
-    xNote = { text: `将作为一串（${thread.length + 1} 条）一起发到 X${images.length > 0 ? '，图片不会同步' : ''}`, warn: false };
+    xNote = { text: `将以 ${thread.length + 1} 条串推同步到 X${images.length > 0 ? '（仅文字）' : ''}`, warn: false };
   } else if (xBound && mode === 'reply') {
     xNote = { text: '将以引用原帖的形式同步到 X', warn: false };
   } else if (xBound && images.length > 0) {
-    xNote = { text: '图片不会同步到 X，只发文字', warn: false };
+    xNote = { text: '图片仅保留在日记本，同步到 X 时只发文字', warn: false };
   } else if (mode === 'edit' && editingX?.state === 'sent') {
-    xNote = { text: 'X 上已发出的那条不会跟着修改', warn: false };
-  } else if (mode === 'new' && !toAny && text.length > 0) {
-    xNote = { text: '先保存在日记本，之后可在帖子上点击「同步到 X」', warn: false };
+    xNote = { text: '编辑只影响日记本，X 上已发出的内容不会改动', warn: false };
   }
-  // Threads holds 500 bytes a post (about 166 Chinese characters): what is longer
-  // goes out there, and only there, as a thread split where sentences end.
+
   const written = mode === 'new' ? [text, ...thread] : [text];
   const threadsBound = text.length > 0 && (mode === 'new' ? toThreads : mode === 'reply' && Boolean(replyingTo?.threadsSync) && threadsEnabled);
   const threadsCount = threadsBound ? threadsParts(written).length : 0;
@@ -138,13 +136,19 @@ export default function Composer({ params, onClose, embedded = false, activityId
   if (threadsCount > THREADS_MAX_PARTS) {
     threadsNote = { text: `拆成 Threads 的串有 ${threadsCount} 条，超过一串最多 ${THREADS_MAX_PARTS} 条，发到 Threads 会失败`, warn: true };
   } else if (threadsCount > written.length) {
-    threadsNote = { text: `超过 Threads 每条 500 字节（约 166 个汉字），将在句子结束处拆成 ${threadsCount} 条，作为一串发到 Threads`, warn: false };
+    threadsNote = { text: `将在句末拆成 ${threadsCount} 条串文发到 Threads`, warn: false };
   } else if (threadsCount > 1) {
-    threadsNote = { text: `将作为一串（${threadsCount} 条）发到 Threads`, warn: false };
+    threadsNote = { text: `将以 ${threadsCount} 条串文发到 Threads`, warn: false };
   }
-  // A post and its parts are one Note on Substack, which holds 10,000 characters.
+
   const substackBound = text.length > 0 && (mode === 'new' ? toSubstack : mode === 'reply' && Boolean(replyingTo?.substackSync) && substackEnabled);
   const substackOver = substackBound && substackNote(written).length > SUBSTACK_MAX_LENGTH;
+
+  const selectedChannels = [
+    toX && 'X',
+    toSubstack && 'Substack',
+    toThreads && 'Threads',
+  ].filter(Boolean) as string[];
 
   const canPublish = text.length > 0 && content.length <= MAX_LENGTH && !uploading && !missing;
   const changed = content !== initial.content || title !== initial.title || images.join() !== initial.images.join();
@@ -171,6 +175,7 @@ export default function Composer({ params, onClose, embedded = false, activityId
       if (!publishPost({ content: text, images, toX, toSubstack, toThreads, thread })) return;
       try { localStorage.removeItem(DRAFT_KEY); } catch { /* nothing to clear */ }
     }
+    haptic('success');
     if (embedded && mode === 'new') { setContent(''); setParts([]); setImages([]); setXOverride(null); setSubstackOverride(null); setThreadsOverride(null); }
     onClose();
   };
@@ -205,182 +210,201 @@ export default function Composer({ params, onClose, embedded = false, activityId
   const lastText = parts.length > 0 ? parts[parts.length - 1].text : content;
   const activeText = (parts.find((part) => part.key === activeKey)?.text ?? content).trim();
 
-  const heading = mode === 'reply' ? '追加' : mode === 'edit' ? '编辑' : '新随想';
-  // Hard limits only: what is long for Threads becomes a thread, told in its note.
+  const heading = mode === 'reply' ? '追加' : mode === 'edit' ? '编辑' : '写随想';
   const counter = xBound ? { used: xWeightedLength(activeText), max: X_MAX_WEIGHT, over: !fitsOnX(activeText) }
     : content.length > MAX_LENGTH * 0.9 ? { used: content.length, max: MAX_LENGTH, over: content.length > MAX_LENGTH } : null;
 
   return (
-      <div
-        ref={hostRef}
-        data-compose-activity={activityId}
-        className={cn('flex flex-col', embedded ? 'max-h-full min-h-0 overflow-hidden rounded-2xl border border-x-border' : 'h-full')}
-        onKeyDown={(e) => {
-          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); publish(); }
-          if (e.key === 'Escape') close();
-        }}
-      >
-        {!embedded && <header className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center px-4">
-          <button type="button" onClick={close} className="justify-self-start text-[16px]">取消</button>
-          <h1 className="text-[16px] font-semibold">{heading}</h1>
+    <div
+      ref={hostRef}
+      data-compose-activity={activityId}
+      className={cn('flex flex-col bg-x-dark', embedded ? 'max-h-full min-h-0 flex-1 overflow-hidden rounded-2xl border border-x-border/90' : 'h-full')}
+      onKeyDown={(e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); publish(); }
+        if (e.key === 'Escape') close();
+      }}
+    >
+      {!embedded && (
+        <header className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-x-border/70 px-4">
+          <button type="button" onClick={close} className="justify-self-start py-1.5 text-[15px] text-x-gray hover:text-x-fg">取消</button>
+          <h1 className="text-[15.5px] font-semibold text-x-fg">{heading}</h1>
           <span />
-        </header>}
+        </header>
+      )}
 
-        {missing ? (
-          <p className="flex-1 px-8 py-20 text-center text-x-gray">这条记录不存在，或已经删除。</p>
-        ) : (
-          <div data-scroll-root className={cn('relative min-h-0 flex-1 overflow-y-auto px-4 pb-6', embedded && 'pt-5')}>
-            {embedded && mode === 'new' && <div className="mb-3 flex items-center gap-3">
-              <Avatar src={profile.avatar} name={profile.displayName} size={32} />
-              <div className="min-w-0 text-[14px]"><p className="truncate font-semibold">{profile.displayName}</p><p className="truncate text-[12px] text-x-gray">@{profile.username}</p></div>
-            </div>}
+      {missing ? (
+        <p className="flex-1 px-8 py-20 text-center text-[15px] text-x-gray">这条记录不存在，或已经删除。</p>
+      ) : (
+        <div data-scroll-root className={cn('relative min-h-0 flex-1 overflow-y-auto px-4 pb-6', embedded ? 'pt-4' : 'pt-3')}>
+          {mode === 'new' && params.writingPrompt && (
+            <aside aria-label="写作参考" className="mb-3 rounded-xl border border-x-border/80 bg-x-darker/60 px-3.5 py-2.5">
+              <p className="text-[11.5px] font-medium text-x-gray">写作参考</p>
+              <p className="mt-1 whitespace-pre-line text-[13px] leading-relaxed text-x-fg/85">{params.writingPrompt}</p>
+            </aside>
+          )}
 
-            {mode === 'new' && params.writingPrompt && <aside aria-label="写作参考" className="mb-3 rounded-xl bg-x-darker px-3 py-2.5">
-                <p className="text-[12px] font-medium text-x-gray">写作参考</p>
-                <p className="mt-1 whitespace-pre-line text-[13px] leading-relaxed text-x-gray">{params.writingPrompt}</p>
-              </aside>}
+          <div className="flex gap-3">
+            {!embedded && (
+              <div className="flex w-8 shrink-0 flex-col items-center pt-1">
+                <Avatar src={profile.avatar} name={profile.displayName} size={30} />
+                {parts.length > 0 && <div className="mt-1.5 w-[1.5px] flex-1 rounded-full bg-x-border" />}
+              </div>
+            )}
+            <div className={cn('min-w-0 flex-1', parts.length > 0 && 'pb-3')}>
+              {initial.title && (
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="标题"
+                  className="mb-1.5 w-full bg-transparent text-[18px] font-semibold text-x-fg outline-none placeholder:text-x-gray/75"
+                />
+              )}
+              <TextareaAutosize
+                ref={fieldRef}
+                data-compose-input
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                onFocus={() => setActiveKey(-1)}
+                onPaste={(e) => {
+                  const files = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith('image/'));
+                  if (files.length > 0 && mode !== 'reply') { e.preventDefault(); void addImages(files); }
+                }}
+                minRows={parts.length > 0 ? 1 : embedded ? 6 : 4}
+                maxRows={embedded ? 14 : undefined}
+                placeholder={mode === 'reply' ? '接着写下新的想法…' : '此刻在想什么…'}
+                className="w-full resize-none bg-transparent text-[calc(16.5px*var(--font-scale))] leading-[1.75] text-x-fg outline-none placeholder:text-x-gray/75"
+              />
 
-            <div className="flex gap-3 pt-1">
-              {!embedded && (
-                <div className="flex w-8 shrink-0 flex-col items-center">
-                  <Avatar src={profile.avatar} name={profile.displayName} size={32} />
-                  {parts.length > 0 && <div className="mt-1 w-0.5 flex-1 rounded-full bg-x-border" />}
+              {images.length > 0 && (
+                <div className={cn('mt-2.5 grid gap-1.5', images.length === 1 ? 'grid-cols-1' : 'grid-cols-2')}>
+                  {images.map((ref, i) => (
+                    <div key={`${ref}-${i}`} className={cn('relative overflow-hidden rounded-xl border border-x-border/80 bg-x-darker', images.length === 1 ? 'aspect-[16/10]' : 'aspect-square')}>
+                      <img src={imageSrc(ref)} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setImages((current) => current.filter((_, j) => j !== i))}
+                        className="pressable absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-sm"
+                        aria-label="移除图片"
+                      >
+                        <Icon name="close" size={14} />
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
-              <div className={cn('min-w-0 flex-1', parts.length > 0 && 'pb-3')}>
-                {initial.title && (
-                  <input
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="标题"
-                    className="mt-1 w-full bg-transparent text-[18px] font-semibold outline-none placeholder:text-x-gray"
-                  />
-                )}
-                <TextareaAutosize
-                  ref={fieldRef}
-                  data-compose-input
-                  value={content}
-                  onChange={(e) => setContent(e.target.value)}
-                  onFocus={() => setActiveKey(-1)}
-                  onPaste={(e) => {
-                    const files = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith('image/'));
-                    if (files.length > 0 && mode !== 'reply') { e.preventDefault(); void addImages(files); }
-                  }}
-                  minRows={parts.length > 0 ? 1 : embedded ? 7 : 3}
-                  maxRows={embedded ? 14 : undefined}
-                  placeholder={mode === 'reply' ? '接着写…' : '有什么新鲜事？'}
-                  className="w-full resize-none bg-transparent pt-1 text-[calc(17px*var(--font-scale))] leading-[1.65] outline-none placeholder:text-x-gray"
-                />
+            </div>
+          </div>
 
-                {images.length > 0 && (
-                  <div className={cn('mt-2 grid gap-1.5', images.length === 1 ? 'grid-cols-1' : images.length === 3 ? 'grid-cols-3' : 'grid-cols-2')}>
-                    {images.map((ref, i) => (
-                      <div key={`${ref}-${i}`} className="relative aspect-square overflow-hidden rounded-xl bg-x-darker">
-                        <img src={imageSrc(ref)} alt="" className="h-full w-full object-cover" />
-                        <button
-                          type="button"
-                          onClick={() => setImages((current) => current.filter((_, j) => j !== i))}
-                          className="absolute left-1.5 top-1.5 rounded-full bg-black/60 p-1 text-white"
-                          aria-label="移除图片"
-                        >
-                          <Icon name="close" size={14} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+          {parts.map((part, i) => (
+            <div key={part.key} className="flex gap-3">
+              {!embedded ? (
+                <div className="flex w-8 shrink-0 flex-col items-center pt-1">
+                  <Avatar src={profile.avatar} name={profile.displayName} size={30} />
+                  {i < parts.length - 1 && <div className="mt-1.5 w-[1.5px] flex-1 rounded-full bg-x-border" />}
+                </div>
+              ) : (
+                <div className="flex w-4 shrink-0 flex-col items-center pt-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-x-border" />
+                  {i < parts.length - 1 && <div className="mt-1 w-[1.5px] flex-1 rounded-full bg-x-border" />}
+                </div>
+              )}
+              <div className={cn('flex min-w-0 flex-1 items-start gap-2', i < parts.length - 1 && 'pb-3')}>
+                <TextareaAutosize
+                  ref={(el) => { if (el) partRefs.current.set(part.key, el); else partRefs.current.delete(part.key); }}
+                  value={part.text}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setParts((current) => current.map((p) => (p.key === part.key ? { ...p, text: value } : p)));
+                  }}
+                  onFocus={() => setActiveKey(part.key)}
+                  minRows={1}
+                  placeholder="继续写下一段…"
+                  className="min-w-0 flex-1 resize-none bg-transparent text-[calc(16.5px*var(--font-scale))] leading-[1.75] text-x-fg outline-none placeholder:text-x-gray/75"
+                />
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => removePart(part.key)}
+                  className="pressable -m-1 mt-0.5 flex h-7 w-7 items-center justify-center rounded-full text-x-gray hover:bg-x-hover hover:text-x-fg"
+                  aria-label="删除这一条"
+                >
+                  <Icon name="close" size={15} />
+                </button>
               </div>
             </div>
+          ))}
 
-            {parts.map((part, i) => (
-              <div key={part.key} className="flex gap-3">
-                <div className="flex w-8 shrink-0 flex-col items-center">
-                  <Avatar src={profile.avatar} name={profile.displayName} size={32} />
-                  {i < parts.length - 1 && <div className="mt-1 w-0.5 flex-1 rounded-full bg-x-border" />}
-                </div>
-                <div className={cn('flex min-w-0 flex-1 items-start gap-2', i < parts.length - 1 && 'pb-3')}>
-                  <TextareaAutosize
-                    ref={(el) => { if (el) partRefs.current.set(part.key, el); else partRefs.current.delete(part.key); }}
-                    value={part.text}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setParts((current) => current.map((p) => (p.key === part.key ? { ...p, text: value } : p)));
-                    }}
-                    onFocus={() => setActiveKey(part.key)}
-                    minRows={1}
-                    placeholder="继续写…"
-                    className="min-w-0 flex-1 resize-none bg-transparent pt-1 text-[calc(17px*var(--font-scale))] leading-[1.65] outline-none placeholder:text-x-gray"
-                  />
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => removePart(part.key)}
-                    className="pressable -m-1 mt-1 p-1 text-x-gray"
-                    aria-label="删除这一条"
-                  >
-                    <Icon name="close" size={16} />
-                  </button>
-                </div>
+          {mode === 'reply' && replyingTo && (
+            <div className={cn('mt-3 rounded-xl border border-x-border/90 bg-x-darker/40 px-3.5 py-2.5', !embedded && 'ml-11')}>
+              <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-x-gray">
+                <Avatar src={profile.avatar} name={profile.displayName} size={16} />
+                <span className="truncate font-medium text-x-fg/85">{profile.displayName}</span>
+                <span className="shrink-0">· <PostTime date={replyingTo.createdAt} /></span>
               </div>
-            ))}
+              <p className="mt-1 line-clamp-4 whitespace-pre-wrap break-words text-[calc(14px*var(--font-scale))] leading-[1.6] text-x-fg/85">{replyingTo.content}</p>
+            </div>
+          )}
 
-            {mode === 'reply' && replyingTo && (
-              <div className={cn('mt-3 rounded-2xl border border-x-border px-3 py-2.5', !embedded && 'ml-11')}>
-                <div className="flex min-w-0 items-center gap-1.5 text-[14px]">
-                  <Avatar src={profile.avatar} name={profile.displayName} size={18} />
-                  <span className="truncate font-semibold">{profile.displayName}</span>
-                  <span className="shrink-0 text-x-gray">@{profile.username} · <PostTime date={replyingTo.createdAt} /></span>
-                </div>
-                <p className="mt-0.5 line-clamp-4 whitespace-pre-wrap break-words text-[calc(14px*var(--font-scale))] leading-[1.55]">{replyingTo.content}</p>
-              </div>
-            )}
+          {xNote && (
+            <p className={cn('mt-3 flex items-start gap-1.5 text-[12px] leading-snug', !embedded && 'ml-11', xNote.warn ? 'text-x-danger' : 'text-x-gray')}>
+              <XLogo size={11} className="mt-0.5 shrink-0" />
+              <span>{xNote.text}</span>
+            </p>
+          )}
+          {threadsNote && (
+            <p className={cn('mt-2 flex items-start gap-1.5 text-[12px] leading-snug', !embedded && 'ml-11', threadsNote.warn ? 'text-x-danger' : 'text-x-gray')}>
+              <ChannelLogo channel="threads" size={11} className="mt-0.5 shrink-0" />
+              <span>{threadsNote.text}</span>
+            </p>
+          )}
+          {substackOver && (
+            <p className={cn('mt-2 flex items-start gap-1.5 text-[12px] leading-snug text-x-danger', !embedded && 'ml-11')}>
+              <ChannelLogo channel="substack" size={11} className="mt-0.5 shrink-0" />
+              <span>超过 Substack 一条 Note 最多 10,000 字的上限，发到 Substack 会失败</span>
+            </p>
+          )}
+        </div>
+      )}
 
-            {xNote && (
-              <p className={cn('mt-3 flex items-start gap-1 text-[12px] leading-snug', !embedded && 'ml-11', xNote.warn ? 'text-x-danger' : 'text-x-gray')}>
-                <XLogo size={11} className="mt-px shrink-0" />
-                <span>{xNote.text}</span>
-              </p>
-            )}
-            {threadsNote && (
-              <p className={cn('mt-3 flex items-start gap-1 text-[12px] leading-snug', !embedded && 'ml-11', threadsNote.warn ? 'text-x-danger' : 'text-x-gray')}>
-                <ChannelLogo channel="threads" size={11} className="mt-px shrink-0" />
-                <span>{threadsNote.text}</span>
-              </p>
-            )}
-            {substackOver && (
-              <p className={cn('mt-3 flex items-start gap-1 text-[12px] leading-snug text-x-danger', !embedded && 'ml-11')}>
-                <ChannelLogo channel="substack" size={11} className="mt-px shrink-0" />
-                <span>超过 Substack 一条 Note 最多 10,000 字的上限，发到 Substack 会失败</span>
-              </p>
-            )}
-          </div>
-        )}
+      {/* Dock rides seamlessly above the keyboard on mobile and anchors the embedded workspace on desktop. */}
+      {!missing && (
+        <div className={cn('dock shrink-0 border-t border-x-border/80 bg-x-dark px-3.5 pt-2', embedded && 'pb-3')}>
+          {mode === 'new' && (
+            <div className="mb-2 flex items-center justify-between gap-2 text-[12px]">
+              <span className={cn('inline-flex items-center gap-1.5', toAny ? 'font-medium text-x-fg' : 'text-x-gray')}>
+                <Icon name={toAny ? 'globe' : 'lock'} size={13} />
+                {toAny ? `将同步至 ${selectedChannels.join(' · ')}` : '仅私密保存在日记本'}
+              </span>
+              {counter && (
+                <span className={cn('tabular-nums', counter.over ? 'font-semibold text-x-danger' : 'text-x-gray')}>
+                  {counter.used}/{counter.max}
+                </span>
+              )}
+            </div>
+          )}
 
-        {/* Rides on top of the keyboard, as in Threads. */}
-        {!missing && (
-          <div className={cn('dock flex shrink-0 flex-wrap items-center gap-3 bg-x-dark px-4 pt-2', embedded && 'border-t border-x-border pb-4')}>
+          <div className="flex flex-wrap items-center gap-2">
             {mode !== 'reply' && (
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
                 disabled={uploading || images.length >= MAX_IMAGES}
-                className="pressable -m-1 p-1 text-x-gray disabled:opacity-40"
+                className="pressable flex h-9 w-9 items-center justify-center rounded-lg text-x-gray hover:bg-x-hover hover:text-x-fg disabled:opacity-35"
                 aria-label="添加图片"
               >
-                <Icon name="image" size={23} />
+                <Icon name="image" size={20} />
               </button>
             )}
             {mode === 'new' && (
               <button
                 type="button"
-                // Keep the keyboard up while moving it to the new field.
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={addPart}
                 disabled={!lastText.trim()}
-                className="pressable -m-1 p-1 text-x-blue disabled:text-x-gray disabled:opacity-40"
+                className="pressable flex h-9 w-9 items-center justify-center rounded-lg text-x-blue hover:bg-x-blue/10 disabled:text-x-gray disabled:opacity-35"
                 aria-label="再写一条，作为串推"
               >
-                <Icon name="plus" size={23} />
+                <Icon name="plus" size={20} />
               </button>
             )}
             <input
@@ -396,7 +420,7 @@ export default function Composer({ params, onClose, embedded = false, activityId
               }}
             />
             {mode === 'new' && (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1 rounded-lg bg-x-darker p-0.5" role="group" aria-label="同步平台选择">
                 {([
                   ['X', toX, setXOverride, <XLogo key="x" size={12} />],
                   ['Substack', toSubstack, setSubstackOverride, <ChannelLogo key="substack" channel="substack" size={12} />],
@@ -408,10 +432,11 @@ export default function Composer({ params, onClose, embedded = false, activityId
                     role="switch"
                     aria-label={`同步到 ${name}`}
                     aria-checked={on}
-                    onClick={() => set(!on)}
+                    title={`同步到 ${name}`}
+                    onClick={() => { haptic('light'); set(!on); }}
                     className={cn(
-                      'pressable flex h-7 w-8 items-center justify-center rounded-full border',
-                      on ? 'border-x-fg bg-x-fg text-x-dark' : 'border-x-border text-x-gray',
+                      'pressable flex h-7 w-8 items-center justify-center rounded-md transition-colors',
+                      on ? 'bg-x-fg text-x-dark shadow-sm' : 'text-x-gray hover:text-x-fg',
                     )}
                   >
                     {logo}
@@ -419,25 +444,28 @@ export default function Composer({ params, onClose, embedded = false, activityId
                 ))}
               </div>
             )}
-            <div className="ml-auto flex items-center gap-3">
-              {counter && (
+            <div className="ml-auto flex items-center gap-2.5">
+              {mode !== 'new' && counter && (
                 <span className={cn('text-[12px] tabular-nums', counter.over ? 'font-semibold text-x-danger' : 'text-x-gray')}>
                   {counter.used}/{counter.max}
                 </span>
               )}
               <button
                 type="button"
-                // Keep the keyboard up: the tap must not blur the text field first.
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={publish}
                 disabled={!canPublish}
-                className={cn('pressable px-5 py-2 text-[15px] font-semibold disabled:opacity-30', embedded ? 'rounded-lg bg-x-blue text-white' : 'rounded-full bg-x-fg text-x-dark')}
+                className={cn(
+                  'pressable whitespace-nowrap shrink-0 rounded-full px-4 py-1.5 text-[14.5px] font-medium transition-opacity disabled:opacity-30',
+                  toAny && mode === 'new' ? 'bg-x-blue text-white' : 'bg-x-fg text-x-dark',
+                )}
               >
                 {mode === 'edit' || (mode === 'new' && !toAny) ? '保存' : '发布'}
               </button>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+    </div>
   );
 }

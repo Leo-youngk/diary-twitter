@@ -1,15 +1,25 @@
 import { useRef, useState } from 'react';
 import type { ActivityComponentType } from '@stackflow/react';
-import { useNav } from '@/app/nav';
 import { AppScreen } from '@stackflow/plugin-basic-ui';
-import { setPreference, usePreferences, type FontFamily, type FontSize, type ScrollChrome, type Theme } from '@/app/preferences';
+import { useNav } from '@/app/nav';
+import {
+  setPreference,
+  usePreferences,
+  type FontFamily,
+  type FontSize,
+  type ReadingMode,
+  type ScrollChrome,
+  type Theme,
+} from '@/app/preferences';
+import { haptic } from '@/app/haptics';
 import { toast } from '@/app/toast';
+import ActionSheet from '@/components/ActionSheet';
 import Avatar from '@/components/Avatar';
 import { ChannelLogo } from '@/components/ChannelDelivery';
 import { XLogo } from '@/components/Icon';
 import ScreenHeader from '@/components/ScreenHeader';
 import { sendChannelCommand, sendXCommand, updateProfile } from '@/data/actions';
-import { downloadBackup, parseBackup, restoreBackup } from '@/data/backup';
+import { downloadBackup, parseBackup, restoreBackup, type ParsedBackup } from '@/data/backup';
 import { imageSrc, storeImage } from '@/data/blobs';
 import { getDeviceId } from '@/data/auth';
 import { useConnection } from '@/data/connection';
@@ -23,9 +33,9 @@ import { cn } from '@/lib/utils';
 function Section({ title, footer, children }: { title: string; footer?: string; children: React.ReactNode }) {
   return (
     <section className="mt-6">
-      <h2 className="px-5 pb-1.5 text-[13px] text-x-gray">{title}</h2>
-      <div className="mx-4 overflow-hidden rounded-2xl bg-x-darker">{children}</div>
-      {footer && <p className="px-5 pt-1.5 text-[12px] leading-relaxed text-x-gray">{footer}</p>}
+      <h2 className="px-5 pb-1.5 text-[12px] font-medium tracking-wide text-x-gray">{title}</h2>
+      <div className="mx-4 overflow-hidden rounded-xl border border-x-border/80 bg-x-darker/55">{children}</div>
+      {footer && <p className="px-5 pt-2 text-[12px] leading-relaxed text-x-gray/90">{footer}</p>}
     </section>
   );
 }
@@ -36,23 +46,32 @@ function Row({ label, children, onClick }: { label: string; children?: React.Rea
     <Tag
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      className={cn('flex min-h-[48px] w-full items-center gap-3 border-b border-x-border px-4 py-2 text-left last:border-b-0', onClick && 'active:bg-x-hover')}
+      className={cn(
+        'flex min-h-[48px] w-full items-center gap-3 border-b border-x-border/70 px-4 py-2 text-left last:border-b-0',
+        onClick && 'transition-colors hover:bg-x-hover/60 active:bg-x-hover',
+      )}
     >
-      <span className="shrink-0 text-[16px]">{label}</span>
-      <div className="ml-auto flex min-w-0 items-center justify-end gap-2 text-[15px] text-x-gray">{children}</div>
+      <span className="shrink-0 text-[15px] text-x-fg">{label}</span>
+      <div className="ml-auto flex min-w-0 items-center justify-end gap-2 text-[14.5px] text-x-gray">{children}</div>
     </Tag>
   );
 }
 
 function Segmented<T extends string>({ value, options, onChange }: { value: T; options: Array<[T, string]>; onChange: (v: T) => void }) {
   return (
-    <div className="flex rounded-lg bg-x-dark p-0.5">
+    <div className="inline-flex rounded-lg border border-x-border/60 bg-x-dark/80 p-0.5">
       {options.map(([key, label]) => (
         <button
           key={key}
           type="button"
-          onClick={() => onChange(key)}
-          className={cn('rounded-md px-3 py-1 text-[14px]', value === key ? 'bg-x-darker font-semibold text-x-fg shadow-sm' : 'text-x-gray')}
+          onClick={() => {
+            haptic('light');
+            onChange(key);
+          }}
+          className={cn(
+            'whitespace-nowrap rounded-[6px] px-2.5 py-1 text-[13px] transition-all',
+            value === key ? 'bg-x-darker font-semibold text-x-fg shadow-sm' : 'text-x-gray hover:text-x-fg',
+          )}
         >
           {label}
         </button>
@@ -65,7 +84,7 @@ function Segmented<T extends string>({ value, options, onChange }: { value: T; o
 function Field({ label, field, value, multiline, type }: { label: string; field: keyof ProfileValues; value: string; multiline?: boolean; type?: string }) {
   const [draft, setDraft] = useState(value);
   const save = () => { if (draft !== value) updateProfile({ [field]: draft.trim() } as Partial<ProfileValues>); };
-  const common = 'min-w-0 flex-1 bg-transparent text-right text-[15px] text-x-fg outline-none';
+  const common = 'min-w-0 flex-1 bg-transparent text-right text-[14.5px] text-x-fg outline-none placeholder:text-x-gray/60';
   return (
     <Row label={label}>
       {multiline
@@ -82,10 +101,21 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (che
       role="switch"
       aria-checked={checked}
       aria-label={label}
-      onClick={() => onChange(!checked)}
-      className={cn('relative h-[31px] w-[51px] shrink-0 rounded-full transition-colors', checked ? 'bg-x-green' : 'bg-x-border')}
+      onClick={() => {
+        haptic('light');
+        onChange(!checked);
+      }}
+      className={cn(
+        'relative h-[28px] w-[48px] shrink-0 rounded-full transition-colors duration-200',
+        checked ? 'bg-x-blue' : 'bg-x-border',
+      )}
     >
-      <span className={cn('absolute left-0.5 top-0.5 h-[27px] w-[27px] rounded-full bg-white shadow transition-transform', checked && 'translate-x-5')} />
+      <span
+        className={cn(
+          'absolute left-0.5 top-0.5 h-[24px] w-[24px] rounded-full bg-white shadow-sm transition-transform duration-200',
+          checked && 'translate-x-5',
+        )}
+      />
     </button>
   );
 }
@@ -108,21 +138,24 @@ function DeliveryRows({ network, logo, rows, command }: {
     <>
       <Row label="状态">
         {logo}
-        <span>{pending.length > 0 ? `${pending.length} 条正在发` : `已发出 ${sent} 条`}{failed.length > 0 && ` · ${failed.length} 条失败`}</span>
+        <span className="tabular-nums">
+          {pending.length > 0 ? `${pending.length} 条正在发` : `已发出 ${sent} 条`}
+          {failed.length > 0 && ` · ${failed.length} 条失败`}
+        </span>
       </Row>
       {pending.map(([id, row]) => (
-        <div key={id} className="border-t border-x-border px-4 py-3 text-[13px]">
-          <p className="line-clamp-2">{textOf(id, row.kind) || '（已删除）'}</p>
+        <div key={id} className="border-t border-x-border/70 px-4 py-3 text-[13px]">
+          <p className="line-clamp-2 text-x-fg">{textOf(id, row.kind) || '（已删除）'}</p>
           <p className="mt-1 text-x-gray">{row.error || (row.state === 'publishing'
             ? `Buffer 已接收，正在核对 ${network} 发布状态；不会重复发布`
             : row.state === 'sending' ? '正在确认发送结果；暂时不要重复发布' : `等待发送到 ${network}`)}</p>
         </div>
       ))}
       {failed.map(([id, row]) => (
-        <div key={id} className="border-b border-x-border px-4 py-3 last:border-b-0">
-          <p className="line-clamp-2 text-[15px]">{row.kind === 'reply' ? '追加：' : ''}{textOf(id, row.kind) || '（已删除）'}</p>
+        <div key={id} className="border-t border-x-border/70 px-4 py-3">
+          <p className="line-clamp-2 text-[14.5px] text-x-fg">{row.kind === 'reply' ? '追加：' : ''}{textOf(id, row.kind) || '（已删除）'}</p>
           <p className="mt-1 text-[13px] text-x-danger">{row.error}</p>
-          <div className="mt-2 flex gap-4 text-[15px]">
+          <div className="mt-2 flex gap-4 text-[14px]">
             <button type="button" onClick={() => command(id, 'retry')} className="font-semibold text-x-blue">重试</button>
             <button type="button" onClick={() => command(id, 'dismiss')} className="text-x-gray">放弃</button>
           </div>
@@ -138,20 +171,18 @@ function XSection() {
   return (
     <Section title="同步到 X" footer="新帖默认经 Buffer 发到 X，也可选择暂不同步，保存后再点击「同步到 X」。已支持 X Premium 长文；追加会以引用原帖的形式发出。之后在这里编辑或删除，不会改动 X 上的内容。">
       <Row label="发帖时默认同步到 X">
-        <Switch checked={profile.xSyncEnabled} onChange={(xSyncEnabled) => updateProfile({ xSyncEnabled })} />
+        <Switch label="发帖时默认同步到 X" checked={profile.xSyncEnabled} onChange={(xSyncEnabled) => updateProfile({ xSyncEnabled })} />
       </Row>
       <DeliveryRows network="X" logo={<XLogo size={12} />} rows={xposts} command={sendXCommand} />
     </Section>
   );
 }
 
-/** What each platform does with a post, shown under its switch. */
 const CHANNEL_NOTES: Record<Channel, string> = {
   substack: '经 Buffer 发成 Substack Note（Buffer 免费版即可），需先在 Buffer 里连接 Substack。用 + 写的几条合成一条 Note，追加单独发一条并附上原 Note 的链接。只发文字，不发长文。',
   threads: '经 Buffer 发到 Threads（Buffer 免费版即可），需先在 Buffer 里连接 Threads。每条最多 500 字；用 + 写的几条作为串发出，追加单独发一条并附上原帖的链接。只发文字。',
 };
 
-/** One platform other than X: its own default switch, status and failures, independent of the others. */
 function ChannelSection({ channel }: { channel: Channel }) {
   const profile = useProfile();
   const rows = useChannelPosts(channel);
@@ -160,7 +191,7 @@ function ChannelSection({ channel }: { channel: Channel }) {
   return (
     <Section title={`同步到 ${name}`} footer={`${CHANNEL_NOTES[channel]}写帖时可以单独关掉；在这里编辑或删除，不会改动 ${name} 上的内容。`}>
       <Row label={`发帖时默认同步到 ${name}`}>
-        <Switch checked={enabled} onChange={(value) => updateProfile({ [setting]: value })} />
+        <Switch label={`发帖时默认同步到 ${name}`} checked={enabled} onChange={(value) => updateProfile({ [setting]: value })} />
       </Row>
       {(enabled || Object.keys(rows).length > 0) && (
         <DeliveryRows network={name} logo={<ChannelLogo channel={channel} />} rows={rows} command={(id, command) => sendChannelCommand(channel, id, command)} />
@@ -178,7 +209,6 @@ function seenText(at: number): string {
   return new Date(at).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
 }
 
-/** Every device that has connected, with the version it last ran. */
 function DevicesSection() {
   const devices = useDevices();
   const self = getDeviceId();
@@ -189,12 +219,17 @@ function DevicesSection() {
         const mine = device.id === self;
         const outdated = !mine && device.build !== __BUILD_ID__;
         return (
-          <div key={device.id} className="flex min-h-[48px] items-center gap-3 border-b border-x-border px-4 py-2 last:border-b-0">
+          <div key={device.id} className="flex min-h-[48px] items-center gap-3 border-b border-x-border/70 px-4 py-2.5 last:border-b-0">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[16px]">{device.name || '未知设备'}{mine && <span className="ml-2 text-[13px] text-x-blue">本机</span>}</p>
-              <p className={cn('truncate text-[12px]', outdated ? 'text-x-danger' : 'text-x-gray')}>{device.build || '未知版本'}{outdated && ' · 与本机版本不同'}</p>
+              <p className="truncate text-[15px] text-x-fg">
+                {device.name || '未知设备'}
+                {mine && <span className="ml-2 text-[12px] font-medium text-x-blue">本机</span>}
+              </p>
+              <p className={cn('truncate text-[12px] tabular-nums', outdated ? 'text-x-danger' : 'text-x-gray')}>
+                {device.build || '未知版本'}{outdated && ' · 与本机版本不同'}
+              </p>
             </div>
-            <span className="shrink-0 text-[13px] text-x-gray">{mine ? '在线' : seenText(device.seenAt)}</span>
+            <span className="shrink-0 text-[12.5px] tabular-nums text-x-gray">{mine ? '在线' : seenText(device.seenAt)}</span>
           </div>
         );
       })}
@@ -211,6 +246,7 @@ const SettingsActivity: ActivityComponentType<'Settings'> = () => {
   const bannerRef = useRef<HTMLInputElement>(null);
   const backupRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [pendingRestore, setPendingRestore] = useState<ParsedBackup | null>(null);
 
   const pickImage = async (file: File | undefined, field: 'avatar' | 'banner') => {
     if (!file) return;
@@ -223,18 +259,27 @@ const SettingsActivity: ActivityComponentType<'Settings'> = () => {
     }
   };
 
-  const importBackup = async (file: File | undefined) => {
+  const prepareBackup = async (file: File | undefined) => {
     if (!file) return;
-    setBusy(true);
     try {
       const parsed = parseBackup(JSON.parse(await file.text()));
       if (!parsed) { toast('备份文件格式不对', 'error'); return; }
-      const goals = parsed.goals ? `、${parsed.counts.goals} 个目标` : '';
-      if (!window.confirm(`用这份备份（${parsed.counts.posts} 条记录、${parsed.counts.replies} 条追加${goals}）替换现在的全部内容？`)) return;
-      await restoreBackup(parsed);
-      toast('备份已恢复');
+      setPendingRestore(parsed);
     } catch {
       toast('读不了这个文件', 'error');
+    }
+  };
+
+  const confirmRestore = async () => {
+    if (!pendingRestore) return;
+    const target = pendingRestore;
+    setPendingRestore(null);
+    setBusy(true);
+    try {
+      await restoreBackup(target);
+      toast('备份已恢复');
+    } catch {
+      toast('恢复失败', 'error');
     } finally {
       setBusy(false);
     }
@@ -243,9 +288,7 @@ const SettingsActivity: ActivityComponentType<'Settings'> = () => {
   const changeTheme = async (theme: Theme) => {
     if (theme === prefs.theme) return;
     setPreference('theme', theme);
-    // iOS colours a home-screen app's status bar once, at load; only a reload repaints it.
     if ((navigator as Navigator & { standalone?: boolean }).standalone !== true) return;
-    // A tap on iOS does not blur the profile field being edited, and it saves on blur.
     (document.activeElement as HTMLElement | null)?.blur();
     await saveLocal().catch(() => undefined);
     location.reload();
@@ -253,61 +296,75 @@ const SettingsActivity: ActivityComponentType<'Settings'> = () => {
 
   const syncText = connection.state === 'online'
     ? `已连接${connection.syncedAt ? ` · ${new Date(connection.syncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 同步` : ''}`
-    : connection.state === 'connecting' ? '正在连接…' : '离线，改动保存在本机，联网后自动同步';
+    : connection.state === 'connecting' ? '正在连接…' : '离线，改动保存在本机';
+
+  const restoreSummary = pendingRestore
+    ? `将用这份备份（${pendingRestore.counts.posts} 条记录、${pendingRestore.counts.replies} 条追加${pendingRestore.goals ? `、${pendingRestore.counts.goals} 个目标` : ''}）替换现在的全部内容。`
+    : undefined;
 
   return (
     <AppScreen>
       <div className="flex h-full flex-col">
         <ScreenHeader title="设置" />
         <div data-scroll-root className="relative flex-1 overflow-y-auto pb-16">
-          <Section title="外观">
-            <Row label="主题">
-              <Segmented<Theme> value={prefs.theme} onChange={(v) => { void changeTheme(v); }} options={[['zen', '禅'], ['light', '浅色'], ['dark', '深色']]} />
-            </Row>
-            <Row label="字体">
-              <Segmented<FontFamily> value={prefs.font} onChange={(v) => setPreference('font', v)} options={[['system', '苹方'], ['noto', '思源'], ['song', '宋体']]} />
-            </Row>
-            <Row label="字号">
-              <Segmented<FontSize> value={prefs.fontSize} onChange={(v) => setPreference('fontSize', v)} options={[['small', '小'], ['medium', '中'], ['large', '大'], ['xlarge', '特大']]} />
-            </Row>
-            <Row label="滑动时收起">
-              <Segmented<ScrollChrome> value={prefs.chrome} onChange={(v) => setPreference('chrome', v)} options={[['both', '上下'], ['header', '只顶栏'], ['none', '不收']]} />
-            </Row>
-          </Section>
+          <div className="mx-auto max-w-[640px]">
+            <Section title="外观与阅读">
+              <Row label="主题">
+                <Segmented<Theme> value={prefs.theme} onChange={(v) => { void changeTheme(v); }} options={[['zen', '禅'], ['light', '浅色'], ['dark', '深色']]} />
+              </Row>
+              <Row label="阅读模式">
+                <Segmented<ReadingMode> value={prefs.readingMode} onChange={(v) => setPreference('readingMode', v)} options={[['twitter', '时间流'], ['focus', '沉浸']]} />
+              </Row>
+              <Row label="字体">
+                <Segmented<FontFamily> value={prefs.font} onChange={(v) => setPreference('font', v)} options={[['system', '苹方'], ['noto', '思源'], ['song', '宋体']]} />
+              </Row>
+              <Row label="字号">
+                <Segmented<FontSize> value={prefs.fontSize} onChange={(v) => setPreference('fontSize', v)} options={[['small', '小'], ['medium', '中'], ['large', '大'], ['xlarge', '特大']]} />
+              </Row>
+              <Row label="滑动时收起">
+                <Segmented<ScrollChrome> value={prefs.chrome} onChange={(v) => setPreference('chrome', v)} options={[['both', '上下'], ['header', '只顶栏'], ['none', '不收']]} />
+              </Row>
+            </Section>
 
-          <Section title="个人资料">
-            <Row label="头像" onClick={() => avatarRef.current?.click()}>
-              <Avatar src={profile.avatar} name={profile.displayName} size={36} />
-            </Row>
-            <Row label="背景图" onClick={() => bannerRef.current?.click()}>
-              {profile.banner ? <img src={imageSrc(profile.banner)} alt="" className="h-9 w-20 rounded-md object-cover" /> : <span>未设置</span>}
-            </Row>
-            <Field key={`n${profile.displayName}`} label="昵称" field="displayName" value={profile.displayName} />
-            <Field key={`u${profile.username}`} label="用户名" field="username" value={profile.username} />
-            <Field key={`b${profile.bio}`} label="简介" field="bio" value={profile.bio} multiline />
-            <Field key={`d${profile.birthDate}`} label="出生日期" field="birthDate" value={profile.birthDate} type="date" />
-          </Section>
-          <p className="px-5 pt-1.5 text-[12px] text-x-gray">出生日期只用于日历里的「人生周历」。</p>
+            <Section title="个人资料" footer="出生日期只用于日历里的「人生周历」。">
+              <Row label="头像" onClick={() => avatarRef.current?.click()}>
+                <Avatar src={profile.avatar} name={profile.displayName} size={34} />
+              </Row>
+              <Row label="背景图" onClick={() => bannerRef.current?.click()}>
+                {profile.banner ? <img src={imageSrc(profile.banner)} alt="" className="h-9 w-20 rounded-md object-cover" /> : <span>未设置</span>}
+              </Row>
+              <Field key={`n${profile.displayName}`} label="昵称" field="displayName" value={profile.displayName} />
+              <Field key={`u${profile.username}`} label="用户名" field="username" value={profile.username} />
+              <Field key={`b${profile.bio}`} label="简介" field="bio" value={profile.bio} multiline />
+              <Field key={`d${profile.birthDate}`} label="出生日期" field="birthDate" value={profile.birthDate} type="date" />
+            </Section>
 
-          <XSection />
-          <ChannelSection channel="substack" />
-          <ChannelSection channel="threads" />
+            <XSection />
+            <ChannelSection channel="substack" />
+            <ChannelSection channel="threads" />
 
-          <Section title="数据">
-            <Row label="同步"><span className={cn(connection.state === 'offline' && 'text-x-danger')}>{syncText}</span></Row>
-            <Row label="导出完整备份" onClick={() => { void downloadBackup().then(() => toast('备份已导出'), () => toast('导出失败', 'error')); }} />
-            <Row label={busy ? '正在恢复…' : '从备份恢复'} onClick={() => backupRef.current?.click()} />
-            <Row label="我的记录" onClick={() => push('Profile', {})} />
-          </Section>
+            <Section title="数据与备份">
+              <Row label="同步"><span className={cn('tabular-nums', connection.state === 'offline' && 'text-x-danger')}>{syncText}</span></Row>
+              <Row label="导出完整备份" onClick={() => { void downloadBackup().then(() => toast('备份已导出'), () => toast('导出失败', 'error')); }} />
+              <Row label={busy ? '正在恢复…' : '从备份恢复'} onClick={() => backupRef.current?.click()} />
+              <Row label="我的记录" onClick={() => push('Profile', {})} />
+            </Section>
 
-          <DevicesSection />
-
+            <DevicesSection />
+          </div>
 
           <input ref={avatarRef} type="file" accept="image/*" className="hidden" onChange={(e) => { void pickImage(e.target.files?.[0], 'avatar'); e.target.value = ''; }} />
           <input ref={bannerRef} type="file" accept="image/*" className="hidden" onChange={(e) => { void pickImage(e.target.files?.[0], 'banner'); e.target.value = ''; }} />
-          <input ref={backupRef} type="file" accept="application/json,.json" className="hidden" onChange={(e) => { void importBackup(e.target.files?.[0]); e.target.value = ''; }} />
+          <input ref={backupRef} type="file" accept="application/json,.json" className="hidden" onChange={(e) => { void prepareBackup(e.target.files?.[0]); e.target.value = ''; }} />
         </div>
       </div>
+
+      <ActionSheet
+        open={pendingRestore !== null}
+        title={restoreSummary}
+        onClose={() => setPendingRestore(null)}
+        actions={[{ label: '替换全部内容并恢复', danger: true, onSelect: () => { void confirmRestore(); } }]}
+      />
     </AppScreen>
   );
 };

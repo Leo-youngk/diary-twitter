@@ -32,8 +32,8 @@ function feedback(week: Week): string {
 
 function Heading({ title, note }: { title: string; note?: string }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 pt-7">
-      <h2 className="text-[16px] font-semibold">{title}</h2>
+    <div className="flex items-baseline justify-between gap-3 border-t border-x-border/80 pt-6 first:border-t-0 first:pt-2">
+      <h2 className="text-[15.5px] font-semibold text-x-fg">{title}</h2>
       {note && <span className="shrink-0 text-[12px] text-x-gray">{note}</span>}
     </div>
   );
@@ -42,25 +42,38 @@ function Heading({ title, note }: { title: string; note?: string }) {
 function GroupTable({ label, groups }: { label: string; groups: Group[] }) {
   if (groups.length === 0) return null;
   const best = groups.reduce((a, b) => (b.medianViews > a.medianViews ? b : a));
+  const maxViews = Math.max(1, best.medianViews);
   return (
-    <table className="mt-2 w-full text-left text-[14px]">
+    <table className="mt-2.5 w-full text-left text-[13.5px]">
       <thead className="text-[12px] text-x-gray">
         <tr>
           <th scope="col" className="py-1.5 font-normal">{label}</th>
-          <th scope="col" className="py-1.5 text-right font-normal">24 小时浏览中位数</th>
+          <th scope="col" className="py-1.5 text-right font-normal">24h 浏览中位数</th>
           <th scope="col" className="py-1.5 text-right font-normal">收到互动</th>
         </tr>
       </thead>
       <tbody>
-        {groups.map((group) => (
-          <tr key={group.key} className="border-t border-x-border">
-            <th scope="row" className="py-2.5 font-normal">
-              {group.key}<span className="ml-1.5 text-[12px] text-x-gray">{group.posts} 条</span>
-            </th>
-            <td className={`py-2.5 text-right tabular-nums ${group === best ? 'font-semibold' : ''}`}>{views(group.medianViews)}</td>
-            <td className="py-2.5 text-right tabular-nums text-x-gray">{group.known ? `${group.responded}/${group.known}` : '—'}</td>
-          </tr>
-        ))}
+        {groups.map((group) => {
+          const pct = Math.max(4, (group.medianViews / maxViews) * 100);
+          return (
+            <tr key={group.key} className="border-t border-x-border/70">
+              <th scope="row" className="py-2.5 pr-3 font-normal text-x-fg">
+                <div className="flex items-baseline gap-1.5">
+                  <span>{group.key}</span>
+                  <span className="text-[11.5px] tabular-nums text-x-gray">{group.posts} 条</span>
+                </div>
+                <div className="mt-1.5 h-1 w-full max-w-[140px] overflow-hidden rounded-full bg-x-darker">
+                  <div
+                    className="h-full rounded-full"
+                    style={{ width: `${pct}%`, background: group === best ? 'var(--chart-bar)' : 'var(--color-x-border)' }}
+                  />
+                </div>
+              </th>
+              <td className={`py-2.5 text-right tabular-nums ${group === best ? 'font-semibold text-x-fg' : 'text-x-fg/85'}`}>{views(group.medianViews)}</td>
+              <td className="py-2.5 text-right tabular-nums text-x-gray">{group.known ? `${group.responded}/${group.known}` : '—'}</td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );
@@ -110,97 +123,110 @@ export default function AnalysisPane() {
     <PaneLayout
       scrollRef={scrollRef}
       headerRef={headerRef}
-      className="pb-28"
-      header={<PaneHeader title="分析" ref={headerRef} right={<button type="button" onClick={() => checkX()} className="py-2 text-[13px] text-x-blue">更新</button>} />}
+      className="pb-28 md:pb-12"
+      header={<PaneHeader title="分析" ref={headerRef} right={<button type="button" onClick={() => checkX()} className="py-1.5 text-[13px] font-medium text-x-blue">更新</button>} />}
     >
-      <div className="px-4 pt-3">
-        <p className="text-[13px] leading-relaxed text-x-gray">只比发布后同一时点的记录，而且只和你自己之前的帖子比。</p>
+      <div className="space-y-6 px-4 py-4 md:px-6">
+        <p className="text-[13px] leading-relaxed text-x-gray">只比较发布后同一时点的数据，而且只和你自己之前的帖子对比。</p>
 
-        <Heading title="这周" note="近 7 天 · 括号里是前 7 天" />
-        <div className="mt-2.5 grid grid-cols-2 gap-2.5">
-          <Tile label="原创 / 回复" value={`${thisWeek.originals} / ${thisWeek.replies}`} note={`（${lastWeek.originals} / ${lastWeek.replies}）`} />
-          <Tile
-            label="关注者"
-            value={followers(thisWeek)}
-            note={thisWeek.followers?.since ? `自 ${shortDay(thisWeek.followers.since)} 有记录` : `（${followers(lastWeek)}）`}
-          />
-          <Tile label="原创 24 小时浏览中位数" value={views(thisWeek.medianViews)} note={`（${views(lastWeek.medianViews)}）`} />
-          <Tile label="收到他人互动" value={feedback(thisWeek)} note={`（${feedback(lastWeek)}）· 按 24 小时记录`} />
+        <div>
+          <Heading title="近 7 天概览" note="括号为前 7 天" />
+          <div className="mt-3 grid grid-cols-2 gap-2.5">
+            <Tile label="原创 / 回复" value={`${thisWeek.originals} / ${thisWeek.replies}`} note={`前 7 天 ${lastWeek.originals} / ${lastWeek.replies}`} />
+            <Tile
+              label="关注者净变化"
+              value={followers(thisWeek)}
+              tone={(thisWeek.followers?.gain ?? 0) > 0 ? 'positive' : (thisWeek.followers?.gain ?? 0) < 0 ? 'negative' : 'neutral'}
+              note={thisWeek.followers?.since ? `自 ${shortDay(thisWeek.followers.since)} 有记录` : `前 7 天 ${followers(lastWeek)}`}
+            />
+            <Tile label="24h 浏览中位数" value={views(thisWeek.medianViews)} note={`前 7 天 ${views(lastWeek.medianViews)}`} />
+            <Tile label="收到他人互动" value={feedback(thisWeek)} note={`前 7 天 ${feedback(lastWeek)} · 24h 口径`} />
+          </div>
+          {week.actions.length > 0 && (
+            <ol className="mt-3.5 space-y-2 rounded-xl border border-x-border/80 bg-x-darker/35 px-4 py-3 text-[13.5px] leading-relaxed text-x-fg">
+              {week.actions.map((action, i) => (
+                <li key={action} className="flex gap-2">
+                  <span className="shrink-0 tabular-nums text-x-gray">{i + 1}.</span>
+                  <span>{action}</span>
+                </li>
+              ))}
+            </ol>
+          )}
         </div>
-        {week.actions.length > 0 && (
-          <ol className="mt-3 space-y-2 text-[14px] leading-relaxed">
-            {week.actions.map((action, i) => (
-              <li key={action} className="flex gap-2">
-                <span className="shrink-0 tabular-nums text-x-gray">{i + 1}.</span>
-                <span>{action}</span>
-              </li>
-            ))}
-          </ol>
-        )}
 
         {live.length > 0 && (
-          <>
-            <Heading title="刚发的" note="近 48 小时的原创" />
-            {live.map((post) => (
-              <button key={post.id} type="button" onClick={() => openOnX(post.id)} className="block w-full border-b border-x-border py-2.5 text-left active:bg-x-hover">
-                <p className="truncate text-[15px]">{post.text || '（无文字）'}</p>
-                <p className="mt-0.5 text-[12px] tabular-nums text-x-gray">
-                  {post.stage} · {views(post.views)} 浏览
-                  {post.usual !== null && ` · 平常 ${views(post.usual)} · 最近 ${post.of} 条中第 ${post.rank}`}
-                </p>
-              </button>
-            ))}
-          </>
+          <div>
+            <Heading title="近 48 小时原创" note="实时追踪" />
+            <div className="mt-1">
+              {live.map((post) => (
+                <button key={post.id} type="button" onClick={() => openOnX(post.id)} className="block w-full border-b border-x-border/70 py-3 text-left transition-colors active:bg-x-hover hover:bg-x-hover/50 last:border-b-0">
+                  <p className="truncate text-[14.5px] text-x-fg">{post.text || '（无文字）'}</p>
+                  <p className="mt-1 text-[12px] tabular-nums text-x-gray">
+                    {post.stage} · <span className="font-medium text-x-fg">{views(post.views)}</span> 浏览
+                    {post.usual !== null && ` · 平常 ${views(post.usual)} · 近 ${post.of} 条中第 ${post.rank}`}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
         )}
 
         {standouts.length > 0 && (
-          <>
-            <Heading title="超出平常" note={`近 ${WINDOW_DAYS} 天`} />
-            {standouts.map((post) => (
-              <div key={post.id} className="flex items-center gap-3 border-b border-x-border py-2.5">
-                <button type="button" onClick={() => openOnX(post.id)} className="min-w-0 flex-1 text-left">
-                  <p className="truncate text-[15px]">{post.text || '（无文字）'}</p>
-                  <p className="mt-0.5 text-[12px] tabular-nums text-x-gray">24 小时 {views(post.views)} 浏览 · 平常的 {times(post.ratio)} 倍</p>
-                </button>
-                <button type="button" onClick={() => push('Compose', { writingPrompt: expandPrompt(post) })} className="shrink-0 py-1 text-[13px] text-x-blue">接着写</button>
-              </div>
-            ))}
-          </>
+          <div>
+            <Heading title="超出平常的表达" note={`近 ${WINDOW_DAYS} 天`} />
+            <div className="mt-1">
+              {standouts.map((post) => (
+                <div key={post.id} className="flex items-center gap-3 border-b border-x-border/70 py-3 last:border-b-0">
+                  <button type="button" onClick={() => openOnX(post.id)} className="min-w-0 flex-1 text-left">
+                    <p className="truncate text-[14.5px] text-x-fg">{post.text || '（无文字）'}</p>
+                    <p className="mt-1 text-[12px] tabular-nums text-x-gray">
+                      24h <span className="font-medium text-x-fg">{views(post.views)}</span> 浏览 · 平常的 <span className="font-medium text-x-blue">{times(post.ratio)}×</span>
+                    </p>
+                  </button>
+                  <button type="button" onClick={() => push('Compose', { writingPrompt: expandPrompt(post) })} className="pressable shrink-0 rounded-lg border border-x-border px-2.5 py-1 text-[12.5px] font-medium text-x-blue hover:bg-x-hover">
+                    接着写
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
 
         {found.formats.length + found.hours.length > 0 && (
-          <>
-            <Heading title="什么形式、什么时候发" note={`近 ${WINDOW_DAYS} 天的原创`} />
+          <div>
+            <Heading title="形式与时段规律" note={`近 ${WINDOW_DAYS} 天原创`} />
             <GroupTable label="形式" groups={found.formats} />
             <GroupTable label="发帖时段" groups={found.hours} />
-          </>
+          </div>
         )}
 
         {found.targets.length + found.delays.length > 0 && (
-          <>
-            <Heading title="回复谁、什么时候回" note={`近 ${WINDOW_DAYS} 天的对外回复`} />
+          <div>
+            <Heading title="回复对象与时机" note={`近 ${WINDOW_DAYS} 天对外回复`} />
             <GroupTable label="对方粉丝数" groups={found.targets} />
             <GroupTable label="对方发帖后多久" groups={found.delays} />
-          </>
+          </div>
         )}
 
         {days.some((day) => day.gain !== null) && (
-          <>
-            <Heading title="关注者" note="近 14 天每天的净变化" />
-            <div className="mt-2">
+          <div>
+            <Heading title="关注者净变化" note="近 14 天 · 零基准线" />
+            <div className="mt-3">
               <Bars bars={days.map(({ key, gain }) => ({ key, label: dayLabel(key), count: gain }))} label="每天关注者净变化" unit="人" signed />
             </div>
-          </>
+          </div>
         )}
 
-        {pending.length > 0 && <p className="mt-6 text-[12px] leading-relaxed text-x-gray">还在积累：{pending.join('；')}。</p>}
+        {pending.length > 0 && (
+          <p className="border-t border-x-border/70 pt-4 text-[12px] leading-relaxed text-x-gray">还在积累：{pending.join('；')}。</p>
+        )}
 
-        <details className="mt-5 text-[12px] leading-relaxed text-x-gray">
-          <summary className="cursor-pointer py-1">怎么算的</summary>
+        <details className="text-[12px] leading-relaxed text-x-gray">
+          <summary className="cursor-pointer py-1 font-medium hover:text-x-fg">计算口径说明</summary>
           <p className="mt-2">每条帖子在发布后 30 分钟、2 小时、24 小时、48 小时各记一次，比较只用同一时点的记录。「平常」是它之前最多 10 条原创在同一时点的浏览中位数，至少要有 {MIN_BASELINE} 条才比；形式、时段、回复对象每组至少 {MIN_GROUP} 条，并且至少有两组才比。</p>
           <p className="mt-2">「收到他人互动」指赞、他人回复、转发、引用、收藏中至少一项，已扣除自己的补充；没报全的记录不计入分母。浏览不是独立读者，也不是推荐分。关注者只看净变化，不归到某一条帖子。</p>
           <p className="mt-2">这些是你自己账号里的规律，样本小，只说明值得多试，不证明因果。</p>
-          <a href="https://github.com/Leo-youngk/diary-twitter/blob/master/docs/2026-10-05-creator-data-practices.md" target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-x-blue">别人怎么用数据养号 ↗</a>
+          <a href="https://github.com/Leo-youngk/diary-twitter/blob/master/docs/2026-10-05-creator-data-practices.md" target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-x-blue hover:underline">别人怎么用数据养号 ↗</a>
         </details>
       </div>
     </PaneLayout>

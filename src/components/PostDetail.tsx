@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
 import type { InferActivityParams } from '@stackflow/config';
 import { guardDesktopPanel } from '@/app/desktopPanel';
+import { haptic } from '@/app/haptics';
 import { useNav } from '@/app/nav';
 import { sharePost } from '@/app/postOps';
 import { useBack } from '@/app/useBack';
@@ -27,18 +28,18 @@ function ReplyItem({ id, last }: { id: string; last: boolean }) {
   if (!reply) return null;
   return (
     <div data-reply={id} className="flex gap-3 px-4">
-      <div className="flex w-10 flex-col items-center">
-        <Avatar src={profile.avatar} name={profile.displayName} size={32} />
-        {!last && <div className="mt-1 w-0.5 flex-1 rounded-full bg-x-border" />}
+      <div className="flex w-8 shrink-0 flex-col items-center">
+        <Avatar src={profile.avatar} name={profile.displayName} size={28} />
+        {!last && <div className="mt-1.5 w-[1.5px] flex-1 rounded-full bg-x-border" />}
       </div>
       <div className="min-w-0 flex-1 pb-4">
-        <div className="flex items-center gap-1.5 text-[14px]">
-          <span className="truncate font-semibold">{profile.displayName}</span>
+        <div className="flex items-center gap-1.5 text-[13px]">
+          <span className="truncate font-medium text-x-fg">{profile.displayName}</span>
           <span className="shrink-0 text-x-gray">· <PostTime date={reply.createdAt} /></span>
-          <XMark x={x} />
-          <ChannelMarks id={id} />
+          <XMark x={x} size={11} />
+          <ChannelMarks id={id} size={11} />
         </div>
-        <p className="mt-0.5 whitespace-pre-wrap break-words text-[calc(15px*var(--font-scale))] leading-[1.6]">{reply.content}</p>
+        <p className="mt-1 whitespace-pre-wrap break-words text-[calc(15px*var(--font-scale))] leading-[1.72] text-x-fg">{reply.content}</p>
         <XDeliveryStatus id={id} requested={reply.xSync} x={x} table="replies" />
         <ChannelStatuses id={id} />
       </div>
@@ -84,10 +85,10 @@ export default function PostDetail({ params, onBack, embedded = false }: {
 
   if (!post) {
     return (
-        <div className="flex h-full flex-col">
-          <ScreenHeader title="帖子" onBack={back} />
-          <p className="px-8 py-20 text-center text-x-gray">这条记录不存在，或已经删除。</p>
-        </div>
+      <div className="flex h-full flex-col">
+        {!embedded && <ScreenHeader title="随想" onBack={back} />}
+        <p className="px-8 py-20 text-center text-[15px] text-x-gray">这条记录不存在，或已经删除。</p>
+      </div>
     );
   }
 
@@ -97,61 +98,74 @@ export default function PostDetail({ params, onBack, embedded = false }: {
   const send = () => {
     if (!text) return;
     if (!publishReply(post.id, text)) return;
+    haptic('success');
     setDraft('');
   };
 
   return (
     <>
       <div ref={hostRef} className="flex h-full flex-col">
-        <ScreenHeader
-          title="帖子"
-          onBack={close}
-          right={(
-            <button type="button" onClick={() => setMenuOpen(true)} className="pressable rounded-full p-2" aria-label="更多">
-              <Icon name="dots" size={20} />
+        {!embedded ? (
+          <ScreenHeader
+            title="随想"
+            onBack={close}
+            right={(
+              <button type="button" onClick={() => setMenuOpen(true)} className="pressable flex h-10 w-10 items-center justify-center rounded-full text-x-gray hover:bg-x-hover hover:text-x-fg" aria-label="更多">
+                <Icon name="dots" size={19} />
+              </button>
+            )}
+          />
+        ) : (
+          <div className="flex shrink-0 items-center justify-between border-b border-x-border/80 pb-3">
+            <span className="text-[13px] tabular-nums text-x-gray">{formatDateCN(post.createdAt)}</span>
+            <button type="button" onClick={() => setMenuOpen(true)} className="pressable -mr-1.5 flex h-8 w-8 items-center justify-center rounded-lg text-x-gray hover:bg-x-hover hover:text-x-fg" aria-label="更多">
+              <Icon name="dots" size={18} />
             </button>
-          )}
-        />
+          </div>
+        )}
+
         <div ref={scrollRef} data-scroll-root className="relative flex-1 overflow-y-auto">
-          <article className="px-4 pt-3">
-            <div className="flex items-center gap-3">
-              <Avatar src={profile.avatar} name={profile.displayName} size={36} />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px] font-semibold">{profile.displayName}</p>
-                <p className="truncate text-[14px] text-x-gray">@{profile.username}</p>
+          <article className={cn(embedded ? 'pt-4' : 'px-4 pt-4')}>
+            {!embedded && (
+              <div className="flex items-center gap-3">
+                <Avatar src={profile.avatar} name={profile.displayName} size={36} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[15px] font-semibold text-x-fg">{profile.displayName}</p>
+                  <p className="truncate text-[13px] tabular-nums text-x-gray">{formatDateCN(post.createdAt)}</p>
+                </div>
               </div>
-            </div>
-            {post.title && <h2 className="mt-3 text-[calc(20px*var(--font-scale))] font-bold leading-snug">{post.title}</h2>}
-            <p className="mt-2 whitespace-pre-wrap break-words text-[calc(17px*var(--font-scale))] leading-[1.75]">{post.content}</p>
+            )}
+            {post.title && <h2 className={cn('text-[calc(20px*var(--font-scale))] font-semibold leading-snug text-x-fg', !embedded && 'mt-3.5')}>{post.title}</h2>}
+            <p className={cn('whitespace-pre-wrap break-words text-[calc(16.5px*var(--font-scale))] leading-[1.82] text-x-fg', !embedded ? 'mt-3' : post.title ? 'mt-2' : '')}>{post.content}</p>
             <PostImages images={post.images} large />
 
-            <div className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[14px] text-x-gray">
-              <span>{formatDateCN(post.createdAt)}</span>
-              {post.category && <span>· {post.category}</span>}
+            <div className="mt-3.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-x-gray">
+              {!embedded && <span>{formatDateCN(post.createdAt)}</span>}
+              {post.category && <span>{!embedded && '· '}{post.category}</span>}
               {x && x.state !== 'dismissed' && (
                 <>
-                  <span>·</span>
+                  {(!embedded || post.category) && <span>·</span>}
                   {x.state === 'sent' && x.link ? (
-                    <a href={x.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-x-blue">
-                      <XLogo size={12} /> 查看推文
+                    <a href={x.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-x-blue hover:underline">
+                      <XLogo size={11} /> 查看推文
                     </a>
                   ) : (
                     <span className={cn('inline-flex items-center gap-1', x.state === 'failed' && 'text-x-danger')}>
-                      <XLogo size={12} /> {x.state === 'failed' ? 'X 同步需要处理' : x.state === 'publishing' ? 'Buffer 已接收，正在核对发布结果' : '等待发到 X'}
+                      <XLogo size={11} /> {x.state === 'failed' ? 'X 同步需要处理' : x.state === 'publishing' ? '正在核对发布结果' : '等待发到 X'}
                     </span>
                   )}
                 </>
               )}
               <ChannelLinks id={post.id} />
             </div>
-            <XDeliveryStatus id={post.id} requested={post.xSync} x={x} canSync={post.entryType === 'thought'} />
+            <XDeliveryStatus id={post.id} requested={post.xSync} x={x} canSync={post.entryType === 'thought'} showUnsynced />
             <ChannelStatuses id={post.id} />
             {tweet && (
-              <p className="mt-2 border-t border-x-border pt-2 text-[14px] text-x-gray">
+              <p className="mt-3 border-t border-x-border/80 pt-2.5 text-[13px] tabular-nums text-x-gray">
                 {tweet.gone ? '这条在 X 上已删除' : (
                   <>
                     <span className="font-semibold text-x-fg">{tweet.views}</span> 浏览 ·{' '}
-                    <span className="font-semibold text-x-fg">{tweet.likes}</span> 点赞 ·{' '}
+                    <span className="font-semibold text-x-fg">{tweet.likes}</span> 赞 ·{' '}
                     <span className="font-semibold text-x-fg">{tweet.replies}</span> 回复 ·{' '}
                     <span className="font-semibold text-x-fg">{tweet.reposts + tweet.quotes}</span> 转发
                   </>
@@ -159,26 +173,26 @@ export default function PostDetail({ params, onBack, embedded = false }: {
               </p>
             )}
 
-            <div className="mt-2 flex items-center justify-around border-y border-x-border py-2 text-x-gray">
-              <button type="button" onClick={() => push('Compose', { replyTo: post.id })} className="pressable p-2" aria-label="追加"><Icon name="reply" size={20} /></button>
-              <button type="button" onClick={() => toggleLike(post.id)} className={cn('pressable p-2', post.isLiked && 'text-x-blue')} aria-label={post.isLiked ? '取消收藏' : '收藏'}>
-                <Icon name="bookmark" size={20} filled={post.isLiked} />
+            <div className="mt-3 flex items-center justify-around border-y border-x-border/80 py-1.5 text-x-gray">
+              <button type="button" onClick={() => push('Compose', { replyTo: post.id })} className="pressable flex h-10 w-10 items-center justify-center rounded-full hover:bg-x-hover hover:text-x-fg" aria-label="追加"><Icon name="reply" size={19} /></button>
+              <button type="button" onClick={() => { haptic('light'); toggleLike(post.id); }} className={cn('pressable flex h-10 w-10 items-center justify-center rounded-full hover:bg-x-hover', post.isLiked ? 'text-x-blue' : 'hover:text-x-fg')} aria-label={post.isLiked ? '取消收藏' : '收藏'}>
+                <Icon name="bookmark" size={19} filled={post.isLiked} />
               </button>
-              <button type="button" onClick={() => void sharePost(post)} className="pressable p-2" aria-label="分享"><Icon name="share" size={20} /></button>
-              <button type="button" onClick={() => push('Compose', { editId: post.id })} className="pressable p-2" aria-label="编辑"><Icon name="edit" size={20} /></button>
+              <button type="button" onClick={() => void sharePost(post)} className="pressable flex h-10 w-10 items-center justify-center rounded-full hover:bg-x-hover hover:text-x-fg" aria-label="分享"><Icon name="share" size={19} /></button>
+              <button type="button" onClick={() => push('Compose', { editId: post.id })} className="pressable flex h-10 w-10 items-center justify-center rounded-full hover:bg-x-hover hover:text-x-fg" aria-label="编辑"><Icon name="edit" size={19} /></button>
             </div>
           </article>
 
-          <div className="pb-6 pt-3">
+          <div className="pb-6 pt-4">
             {replyIds.length === 0
-              ? <p className="px-4 py-6 text-center text-[14px] text-x-gray">还没有追加。想到什么，就接着写在下面。</p>
+              ? <p className="px-4 py-6 text-center text-[13.5px] text-x-gray">还没有追加。有新念头时，接着写在下面。</p>
               : replyIds.map((id, i) => <ReplyItem key={id} id={id} last={i === replyIds.length - 1} />)}
           </div>
         </div>
 
-        <div className="dock shrink-0 border-t border-x-border bg-x-dark px-3 pt-2">
+        <div className={cn('dock shrink-0 border-t border-x-border/80 bg-x-dark pt-2.5', embedded ? 'pb-0' : 'px-3')}>
           {replyToX && (
-            <p className={cn('mb-1 flex items-center gap-1 px-1 text-[12px]', tooLongForX ? 'text-x-danger' : 'text-x-gray')}>
+            <p className={cn('mb-1.5 flex items-center gap-1 px-1 text-[12px]', tooLongForX ? 'text-x-danger' : 'text-x-gray')}>
               <XLogo size={11} /> {tooLongForX ? '超过 X Premium 的 25,000 计数参考，仍会提交同步，结果以 X 返回为准' : '将以引用原帖的形式同步到 X'}
             </p>
           )}
@@ -186,17 +200,20 @@ export default function PostDetail({ params, onBack, embedded = false }: {
             <TextareaAutosize
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
+              }}
               minRows={1}
               maxRows={5}
               placeholder="追加想法…"
-              className="min-w-0 flex-1 resize-none rounded-2xl bg-x-darker px-4 py-2 leading-6 outline-none placeholder:text-x-gray"
+              className="min-w-0 flex-1 resize-none rounded-xl border border-x-border/80 bg-x-darker/70 px-3.5 py-2 text-[15px] leading-6 text-x-fg outline-none transition-colors placeholder:text-x-gray focus:border-x-blue focus:bg-x-dark"
             />
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={send}
               disabled={!text}
-              className="pressable mb-0.5 shrink-0 rounded-full bg-x-blue px-4 py-2 text-[15px] font-semibold text-white disabled:opacity-40"
+              className="pressable mb-0.5 shrink-0 whitespace-nowrap rounded-xl bg-x-fg px-4 py-2 text-[14px] font-medium text-x-dark disabled:opacity-35"
             >
               追加
             </button>

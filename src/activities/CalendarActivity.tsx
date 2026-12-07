@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { ActivityComponentType } from '@stackflow/react';
 import { AppScreen } from '@stackflow/plugin-basic-ui';
+import { haptic } from '@/app/haptics';
 import { useNav } from '@/app/nav';
 import Icon from '@/components/Icon';
 import PostRow from '@/components/PostRow';
@@ -41,7 +42,11 @@ const CalendarActivity: ActivityComponentType<'Calendar'> = () => {
   const selectedIds = selected ? byDay.get(selected) ?? [] : [];
   const selectedGoals = selected ? goals.get(selected) : undefined;
 
-  const shift = (delta: number) => { setMonth(new Date(year, m + delta, 1)); setSelected(null); };
+  const shift = (delta: number) => {
+    haptic('light');
+    setMonth(new Date(year, m + delta, 1));
+    setSelected(null);
+  };
 
   return (
     <AppScreen>
@@ -49,86 +54,140 @@ const CalendarActivity: ActivityComponentType<'Calendar'> = () => {
         <ScreenHeader
           title="日历"
           right={(
-            <button type="button" onClick={() => { setMonth(new Date()); setSelected(today); setView('month'); }} className="px-2 text-[15px] text-x-blue">
+            <button
+              type="button"
+              onClick={() => {
+                haptic('light');
+                setMonth(new Date());
+                setSelected(today);
+                setView('month');
+              }}
+              className="whitespace-nowrap rounded-lg px-2.5 py-1 text-[14px] font-medium text-x-blue transition-colors hover:bg-x-blue/10"
+            >
               今天
             </button>
           )}
         />
-        <div className="flex border-b border-x-border" role="tablist">
+        <div className="flex border-b border-x-border/80" role="tablist">
           {(['month', 'life'] as const).map((key) => (
             <button
               key={key}
               type="button"
               role="tab"
               aria-selected={view === key}
-              onClick={() => setView(key)}
-              className={cn('relative flex-1 pb-2.5 pt-1 text-[15px]', view === key ? 'font-semibold' : 'text-x-gray')}
+              onClick={() => {
+                haptic('light');
+                setView(key);
+              }}
+              className={cn(
+                'relative flex-1 py-2.5 text-[14.5px] transition-colors',
+                view === key ? 'font-semibold text-x-fg' : 'text-x-gray hover:text-x-fg',
+              )}
             >
               {key === 'month' ? '月历' : '人生周历'}
-              {view === key && <span className="absolute bottom-0 left-1/2 h-[3px] w-10 -translate-x-1/2 rounded-full bg-x-blue" />}
+              {view === key && <span className="absolute bottom-0 left-1/2 h-[2px] w-10 -translate-x-1/2 rounded-full bg-x-fg" />}
             </button>
           ))}
         </div>
+
         <div data-scroll-root className="relative flex-1 overflow-y-auto pb-16">
           {view === 'life' ? (
             profile.birthDate ? (
               <LifeWeeks birthDate={profile.birthDate} posts={posts} />
             ) : (
               <div className="px-8 py-16 text-center">
-                <p className="text-[15px] leading-relaxed text-x-gray">填上出生日期，这里会按 80 岁把一生按周铺开，大约 4160 格。</p>
-                <button type="button" onClick={() => push('Settings', {})} className="pressable mt-5 rounded-full bg-x-fg px-5 py-2 text-[15px] font-semibold text-x-dark">
+                <p className="text-[14.5px] leading-relaxed text-x-gray">填上出生日期，这里会按 80 岁把一生按周铺开，大约 4160 格。</p>
+                <button
+                  type="button"
+                  onClick={() => push('Settings', {})}
+                  className="pressable mt-5 rounded-full bg-x-fg px-5 py-2 text-[14px] font-semibold text-x-dark"
+                >
                   去填写
                 </button>
               </div>
             )
           ) : (
             <>
-              <div className="px-4 pb-2 pt-3">
+              <div className="mx-auto max-w-[560px] px-4 pb-3 pt-4 md:px-6">
                 <div className="mb-3 flex items-center justify-between">
-                  <button type="button" onClick={() => shift(-1)} className="pressable rounded-full p-2" aria-label="上个月"><Icon name="chevronLeft" /></button>
-                  <h2 className="text-[17px] font-semibold">{year}年{m + 1}月</h2>
-                  <button type="button" onClick={() => shift(1)} className="pressable rounded-full p-2" aria-label="下个月"><Icon name="chevronRight" /></button>
+                  <button
+                    type="button"
+                    onClick={() => shift(-1)}
+                    className="pressable flex h-9 w-9 items-center justify-center rounded-full text-x-gray hover:bg-x-hover hover:text-x-fg"
+                    aria-label="上个月"
+                  >
+                    <Icon name="chevronLeft" size={18} />
+                  </button>
+                  <h2 className="text-[16px] font-semibold tabular-nums tracking-tight text-x-fg">
+                    {year} 年 {m + 1} 月
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => shift(1)}
+                    className="pressable flex h-9 w-9 items-center justify-center rounded-full text-x-gray hover:bg-x-hover hover:text-x-fg"
+                    aria-label="下个月"
+                  >
+                    <Icon name="chevronRight" size={18} />
+                  </button>
                 </div>
-                <div className="mb-1 grid grid-cols-7 text-center text-[12px] text-x-gray">
+
+                <div className="mb-1.5 grid grid-cols-7 text-center text-[11.5px] font-medium text-x-gray/80">
                   {WEEKDAYS.map((d) => <div key={d} className="py-1">{d}</div>)}
                 </div>
+
                 <div className="grid grid-cols-7 gap-1">
                   {Array.from({ length: blanks }, (_, i) => <div key={`b${i}`} />)}
                   {Array.from({ length: days }, (_, i) => {
                     const key = toLocalDateKey(new Date(year, m, i + 1));
                     const count = byDay.get(key)?.length ?? 0;
                     const isSelected = selected === key;
+                    const isToday = key === today;
                     return (
                       <button
                         key={key}
                         type="button"
-                        onClick={() => setSelected(isSelected ? null : key)}
+                        onClick={() => {
+                          haptic('light');
+                          setSelected(isSelected ? null : key);
+                        }}
                         aria-label={`${formatDayCN(key)}，${count} 条`}
                         className={cn(
-                          'flex aspect-square flex-col items-center justify-center rounded-xl text-[15px]',
-                          isSelected ? 'bg-x-fg font-semibold text-x-dark' : key === today ? 'font-semibold text-x-blue' : count === 0 && 'text-x-gray',
+                          'flex aspect-square flex-col items-center justify-center rounded-xl text-[14px] tabular-nums transition-colors',
+                          isSelected
+                            ? 'bg-x-fg font-semibold text-x-dark'
+                            : isToday
+                              ? 'border border-x-blue/50 bg-x-blue/[0.06] font-semibold text-x-blue'
+                              : count > 0
+                                ? 'font-medium text-x-fg hover:bg-x-hover'
+                                : 'text-x-gray/75 hover:bg-x-hover',
                         )}
                       >
-                        {i + 1}
-                        <span className={cn('mt-0.5 h-1.5 w-1.5 rounded-full', count > 0 ? (isSelected ? 'bg-x-dark' : 'bg-x-blue') : 'bg-transparent')} />
+                        <span>{i + 1}</span>
+                        <span
+                          className={cn(
+                            'mt-0.5 h-1 w-1 rounded-full',
+                            count > 0 ? (isSelected ? 'bg-x-dark' : 'bg-x-blue') : 'bg-transparent',
+                          )}
+                        />
                       </button>
                     );
                   })}
                 </div>
               </div>
+
               {selected && (
-                <section className="mt-2 border-t border-x-border">
-                  <div className="flex items-center justify-between px-4 py-2.5 text-[13px] text-x-gray">
+                <section className="mt-2 border-t border-x-border/80">
+                  <div className="flex items-center justify-between px-4 py-2.5 text-[12.5px] tabular-nums text-x-gray md:px-6">
                     <span>{formatDayCN(selected)} · {selectedIds.length} 条</span>
                     {selectedGoals && selectedGoals.total > 0 && (
-                      <span className={cn('flex items-center gap-1', isComplete(selectedGoals) && 'text-x-blue')}>
-                        <Icon name="target" size={14} />
+                      <span className={cn('flex items-center gap-1', isComplete(selectedGoals) && 'font-medium text-x-blue')}>
+                        <Icon name="target" size={13} />
                         目标 {selectedGoals.done}/{selectedGoals.total}
                       </span>
                     )}
                   </div>
                   {selectedIds.length === 0
-                    ? <p className="px-8 py-10 text-center text-[15px] text-x-gray">这一天没有记录。</p>
+                    ? <p className="px-8 py-12 text-center text-[14px] text-x-gray">这一天没有记录。</p>
                     : selectedIds.map((id) => <PostRow key={id} id={id} />)}
                 </section>
               )}
