@@ -52,13 +52,12 @@ export function goalTotals(progress: ReadonlyMap<string, DayProgress>, from: str
  * if some of them were left undone — the ones worth carrying over.
  */
 export function lastUnfinishedDay(progress: ReadonlyMap<string, DayProgress>, today: string, lookback = 7): string | null {
-  const earliest = addDays(today, -lookback);
-  let latest: string | null = null;
-  for (const [day, entry] of progress) {
-    if (day >= today || day < earliest || entry.total === 0) continue;
-    if (!latest || day > latest) latest = day;
+  for (let i = 1; i <= lookback; i++) {
+    const day = addDays(today, -i);
+    const entry = progress.get(day);
+    if (entry && entry.total > 0) {
+      return entry.done < entry.total ? day : null;
+    }
   }
-  if (!latest) return null;
-  const entry = progress.get(latest)!;
-  return entry.done < entry.total ? latest : null;
+  return null;
 }

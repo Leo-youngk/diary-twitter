@@ -2,7 +2,8 @@ import {
   ROW_ID_PATTERN, blobHashOf, parseImages, type GoalRow, type PostRow, type ProfileValues, type ReplyRow,
 } from '@/lib/schema';
 import { dataUrlToBlob, imageAsDataUrl, storeImage } from './blobs';
-import { store } from './store';
+import { withSyncPaused } from './connection';
+import { saveLocal, store } from './store';
 
 /**
  * Full backup to a single JSON file, images included, so it restores on any
@@ -128,16 +129,53 @@ function parseV2(value: Record<string, unknown>): ParsedBackup | null {
   if (!isRecord(value.posts) || !isRecord(value.replies) || !isRecord(value.images)) return null;
   const images = new Map<string, string>();
   for (const [hash, dataUrl] of Object.entries(value.images)) {
-    if (typeof dataUrl === 'string') images.set(`blob:${hash}`, dataUrl);
+    if (typeof dataUrl === 'string' && /^[0-9a-f]{64}$/.test(hash)) images.set(`blob:${hash}`, dataUrl);
   }
-  const posts = value.posts as Record<string, PostRow>;
-  const replies = value.replies as Record<string, ReplyRow>;
+  // Strictly validate row IDs & field types so a corrupted backup can never poison sync.
+  const posts: Record<string, PostRow> = {};
+  for (const [id, row] of Object.entries(value.posts)) {
+    if (!ROW_ID_PATTERN.test(id) || !isRecord(row) || !str(row.createdAt)) continue;
+    posts[id] = {
+      entryType: row.entryType === 'diary' || row.entryType === 'article' ? row.entryType : 'thought',
+      category: str(row.category),
+      title: str(row.title),
+      content: str(row.content),
+      images: typeof row.images === 'string' ? row.images : '[]',
+      createdAt: str(row.createdAt),
+      isLiked: row.isLiked === true,
+      xSync: row.xSync === true,
+      substackSync: row.substackSync === true,
+      threadsSync: row.threadsSync === true,
+    };
+  }
+  const replies: Record<string, ReplyRow> = {};
+  for (const [id, row] of Object.entries(value.replies)) {
+    if (!ROW_ID_PATTERN.test(id) || !isRecord(row) || !str(row.postId) || !str(row.createdAt)) continue;
+    replies[id] = {
+      postId: str(row.postId),
+      content: str(row.content),
+      createdAt: str(row.createdAt),
+      xSync: row.xSync === true,
+      substackSync: row.substackSync === true,
+      threadsSync: row.threadsSync === true,
+      thread: row.thread === true,
+    };
+  }
   const goals = parseGoals(value.goals);
+  const profile: Partial<ProfileValues> = {};
+  if (isRecord(value.profile)) {
+    for (const key of ['displayName', 'username', 'bio', 'avatar', 'banner', 'joinedDate', 'birthDate'] as const) {
+      if (typeof value.profile[key] === 'string') profile[key] = value.profile[key] as string;
+    }
+    for (const key of ['xSyncEnabled', 'substackSyncEnabled', 'threadsSyncEnabled'] as const) {
+      if (typeof value.profile[key] === 'boolean') profile[key] = value.profile[key] as boolean;
+    }
+  }
   return {
     posts,
     replies,
     goals,
-    profile: isRecord(value.profile) ? (value.profile as Partial<ProfileValues>) : {},
+    profile,
     images,
     counts: { posts: Object.keys(posts).length, replies: Object.keys(replies).length, goals: goals ? Object.keys(goals).length : 0 },
   };
@@ -150,39 +188,43 @@ export function parseBackup(value: unknown): ParsedBackup | null {
   return null;
 }
 
-/** Replace everything on this account with the backup's contents. */
+/** Replace everything on this account with the backup's contents, paused against live sync. */
 export async function restoreBackup(backup: ParsedBackup): Promise<void> {
-  const refFor = new Map<string, string>();
-  for (const [key, dataUrl] of backup.images) {
-    refFor.set(key, await storeImage(await dataUrlToBlob(dataUrl)));
-  }
-  const mapRef = (ref: string) => refFor.get(ref) ?? (blobHashOf(ref) ? ref : '');
+  await withSyncPaused(async () => {
+    const refFor = new Map<string, string>();
+    for (const [key, dataUrl] of backup.images) {
+      refFor.set(key, await storeImage(await dataUrlToBlob(dataUrl)));
+    }
+    const mapRef = (ref: string) => refFor.get(ref) ?? (blobHashOf(ref) ? ref : '');
 
-  // A restore must never publish anywhere: keep the flags only where this account
-  // already had them (so replies can still quote those posts), clear them elsewhere.
-  const keep = (table: 'posts' | 'replies', id: string) => ({
-    xSync: store.getCell(table, id, 'xSync') === true,
-    substackSync: store.getCell(table, id, 'substackSync') === true,
-    threadsSync: store.getCell(table, id, 'threadsSync') === true,
-  });
+    // A restore must never publish anywhere: keep the flags only where this account
+    // already had them (so replies can still quote those posts), clear them elsewhere.
+    const keep = (table: 'posts' | 'replies', id: string) => ({
+      xSync: store.getCell(table, id, 'xSync') === true,
+      substackSync: store.getCell(table, id, 'substackSync') === true,
+      threadsSync: store.getCell(table, id, 'threadsSync') === true,
+    });
 
-  store.transaction(() => {
-    for (const id of store.getRowIds('replies')) if (!backup.replies[id]) store.delRow('replies', id);
-    for (const id of store.getRowIds('posts')) if (!backup.posts[id]) store.delRow('posts', id);
-    for (const [id, post] of Object.entries(backup.posts)) {
-      const images = parseImages(post.images).map(mapRef).filter(Boolean);
-      store.setRow('posts', id, { ...post, images: JSON.stringify(images), ...keep('posts', id) });
-    }
-    for (const [id, reply] of Object.entries(backup.replies)) {
-      store.setRow('replies', id, { ...reply, ...keep('replies', id) });
-    }
-    if (backup.goals) {
-      for (const id of store.getRowIds('goals')) if (!backup.goals[id]) store.delRow('goals', id);
-      for (const [id, goal] of Object.entries(backup.goals)) store.setRow('goals', id, { ...goal });
-    }
-    const profile = { ...backup.profile };
-    if (profile.avatar !== undefined) profile.avatar = mapRef(profile.avatar);
-    if (profile.banner !== undefined) profile.banner = mapRef(profile.banner);
-    store.setPartialValues(profile);
-  });
+    store.transaction(() => {
+      for (const id of store.getRowIds('replies')) if (!backup.replies[id]) store.delRow('replies', id);
+      for (const id of store.getRowIds('posts')) if (!backup.posts[id]) store.delRow('posts', id);
+      for (const [id, post] of Object.entries(backup.posts)) {
+        const images = parseImages(post.images).map(mapRef).filter(Boolean);
+        store.setRow('posts', id, { ...post, images: JSON.stringify(images), ...keep('posts', id) });
+      }
+      for (const [id, reply] of Object.entries(backup.replies)) {
+        store.setRow('replies', id, { ...reply, ...keep('replies', id) });
+      }
+      if (backup.goals) {
+        for (const id of store.getRowIds('goals')) if (!backup.goals[id]) store.delRow('goals', id);
+        for (const [id, goal] of Object.entries(backup.goals)) store.setRow('goals', id, { ...goal });
+      }
+      const profile = { ...backup.profile };
+      if (profile.avatar !== undefined) profile.avatar = mapRef(profile.avatar);
+      if (profile.banner !== undefined) profile.banner = mapRef(profile.banner);
+      store.setPartialValues(profile);
+    });
+
+    await saveLocal();
+  }, true);
 }

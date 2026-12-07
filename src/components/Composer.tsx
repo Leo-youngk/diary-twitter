@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import TextareaAutosize from 'react-textarea-autosize';
 import type { InferActivityParams } from '@stackflow/config';
@@ -7,6 +7,7 @@ import { haptic } from '@/app/haptics';
 import { toast } from '@/app/toast';
 import { publishPost, publishReply } from '@/app/publish';
 import { releaseKeyboard } from '@/app/keyboard';
+import { setEditorActive } from '@/app/swUpdate';
 import { useKeyboardViewport } from '@/app/useKeyboardViewport';
 import Avatar from '@/components/Avatar';
 import PostTime from '@/components/PostTime';
@@ -14,7 +15,7 @@ import { ChannelLogo } from '@/components/ChannelDelivery';
 import Icon, { XLogo } from '@/components/Icon';
 import { fitsOnX, updatePost } from '@/data/actions';
 import { imageSrc, storeImage } from '@/data/blobs';
-import { useChannelEnabled, usePost, useProfile, useXPost, useXSyncEnabled } from '@/data/hooks';
+import { useChannelEnabled, usePost, useProfileIdentity, useXPost, useXSyncEnabled } from '@/data/hooks';
 import { SUBSTACK_MAX_LENGTH, THREADS_MAX_PARTS, substackNote, threadsParts } from '@/lib/channelText';
 import { compressImage, POST_IMAGE_OPTS } from '@/lib/image';
 import { cn } from '@/lib/utils';
@@ -53,23 +54,20 @@ interface ComposerProps {
 }
 
 export default function Composer({ params, onClose, embedded = false, activityId, focusRequest = 0 }: ComposerProps) {
-  const profile = useProfile();
+  const profile = useProfileIdentity();
   const editing = usePost(params.editId ?? '');
   const replyingTo = usePost(params.replyTo ?? '');
   const editingX = useXPost(params.editId ?? '');
   const xEnabled = useXSyncEnabled();
-  // Each platform has its own switch, defaulting to its own setting.
   const substackEnabled = useChannelEnabled('substack');
   const threadsEnabled = useChannelEnabled('threads');
   const mode: 'new' | 'edit' | 'reply' = params.editId ? 'edit' : params.replyTo ? 'reply' : 'new';
 
-  // Taken once, when the screen opens.
   const [initial] = useState(() => (mode === 'edit' && editing
     ? { content: editing.content, title: editing.title, images: editing.images, thread: [] as string[] }
     : { ...(mode === 'new' ? readDraft() : { content: '', thread: [] }), title: '', images: [] as string[] }));
   const [content, setContent] = useState(initial.content);
   const [parts, setParts] = useState<Part[]>(() => toParts(initial.thread));
-  // Which field the length counter follows: -1 the post, otherwise a part's key.
   const [activeKey, setActiveKey] = useState(-1);
   const partRefs = useRef(new Map<number, HTMLTextAreaElement>());
   const [title, setTitle] = useState(initial.title);
@@ -94,28 +92,32 @@ export default function Composer({ params, onClose, embedded = false, activityId
     return () => releaseKeyboard(field);
   }, [embedded]);
 
-  // Keep an unfinished new post across closes and reloads.
+  // Debounced draft save + immediate flush on app background/unmount so killing the app mid-sentence loses zero text.
   useEffect(() => {
     if (mode !== 'new') return;
-    const draft = JSON.stringify({ content, thread: parts.map((part) => part.text) });
-    if (embedded) {
-      try { localStorage.setItem(DRAFT_KEY, draft); } catch { /* storage blocked */ }
-      return;
-    }
-    const timer = setTimeout(() => {
-      try { localStorage.setItem(DRAFT_KEY, draft); } catch { /* best effort */ }
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [mode, content, parts, embedded]);
+    const saveNow = () => {
+      try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ content, thread: parts.map((part) => part.text) }));
+      } catch { /* storage blocked */ }
+    };
+    const timer = setTimeout(saveNow, 250);
+    const onHidden = () => { if (document.visibilityState === 'hidden') saveNow(); };
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', saveNow);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('pagehide', saveNow);
+    };
+  }, [mode, content, parts]);
 
   const text = content.trim();
-  const thread = parts.map((part) => part.text.trim()).filter(Boolean);
+  const thread = useMemo(() => parts.map((part) => part.text.trim()).filter(Boolean), [parts]);
   const target = mode === 'edit' ? editing : mode === 'reply' ? replyingTo : null;
   const missing = mode !== 'new' && !target;
 
-  // Platform warnings only appear for selected targets — zero clutter while writing privately.
   const xBound = text.length > 0 && (mode === 'new' ? toX : mode === 'reply' && Boolean(replyingTo?.xSync) && xEnabled);
-  const xFits = fitsOnX(text) && thread.every(fitsOnX);
+  const xFits = useMemo(() => (!xBound ? true : fitsOnX(text) && thread.every(fitsOnX)), [xBound, text, thread]);
   let xNote: { text: string; warn: boolean } | null = null;
   if (xBound && !xFits) {
     xNote = { text: '超过 X Premium 的 25,000 计数参考，仍会提交同步，结果以 X 返回为准', warn: true };
@@ -129,9 +131,9 @@ export default function Composer({ params, onClose, embedded = false, activityId
     xNote = { text: '编辑只影响日记本，X 上已发出的内容不会改动', warn: false };
   }
 
-  const written = mode === 'new' ? [text, ...thread] : [text];
+  const written = useMemo(() => (mode === 'new' ? [text, ...thread] : [text]), [mode, text, thread]);
   const threadsBound = text.length > 0 && (mode === 'new' ? toThreads : mode === 'reply' && Boolean(replyingTo?.threadsSync) && threadsEnabled);
-  const threadsCount = threadsBound ? threadsParts(written).length : 0;
+  const threadsCount = useMemo(() => (threadsBound ? threadsParts(written).length : 0), [threadsBound, written]);
   let threadsNote: { text: string; warn: boolean } | null = null;
   if (threadsCount > THREADS_MAX_PARTS) {
     threadsNote = { text: `拆成 Threads 的串有 ${threadsCount} 条，超过一串最多 ${THREADS_MAX_PARTS} 条，发到 Threads 会失败`, warn: true };
@@ -142,16 +144,18 @@ export default function Composer({ params, onClose, embedded = false, activityId
   }
 
   const substackBound = text.length > 0 && (mode === 'new' ? toSubstack : mode === 'reply' && Boolean(replyingTo?.substackSync) && substackEnabled);
-  const substackOver = substackBound && substackNote(written).length > SUBSTACK_MAX_LENGTH;
-
-  const selectedChannels = [
-    toX && 'X',
-    toSubstack && 'Substack',
-    toThreads && 'Threads',
-  ].filter(Boolean) as string[];
+  const substackOver = useMemo(() => substackBound && substackNote(written).length > SUBSTACK_MAX_LENGTH, [substackBound, written]);
 
   const canPublish = text.length > 0 && content.length <= MAX_LENGTH && !uploading && !missing;
   const changed = content !== initial.content || title !== initial.title || images.join() !== initial.images.join();
+
+  // Prevent Service Worker updates from reloading the page while the user is actively writing.
+  const hasUnsavedWork = changed || text.length > 0;
+  useEffect(() => {
+    if (!hasUnsavedWork) return;
+    setEditorActive(true);
+    return () => setEditorActive(false);
+  }, [hasUnsavedWork]);
 
   useEffect(() => {
     if (!embedded || mode === 'new') return;
@@ -369,17 +373,11 @@ export default function Composer({ params, onClose, embedded = false, activityId
       {/* Dock rides seamlessly above the keyboard on mobile and anchors the embedded workspace on desktop. */}
       {!missing && (
         <div className={cn('dock shrink-0 border-t border-x-border/80 bg-x-dark px-3.5 pt-2', embedded && 'pb-3')}>
-          {mode === 'new' && (
-            <div className="mb-2 flex items-center justify-between gap-2 text-[12px]">
-              <span className={cn('inline-flex items-center gap-1.5', toAny ? 'font-medium text-x-fg' : 'text-x-gray')}>
-                <Icon name={toAny ? 'globe' : 'lock'} size={13} />
-                {toAny ? `将同步至 ${selectedChannels.join(' · ')}` : '仅私密保存在日记本'}
+          {mode === 'new' && counter && (
+            <div className="mb-1.5 flex justify-end text-[12px]">
+              <span className={cn('tabular-nums', counter.over ? 'font-semibold text-x-danger' : 'text-x-gray')}>
+                {counter.used}/{counter.max}
               </span>
-              {counter && (
-                <span className={cn('tabular-nums', counter.over ? 'font-semibold text-x-danger' : 'text-x-gray')}>
-                  {counter.used}/{counter.max}
-                </span>
-              )}
             </div>
           )}
 

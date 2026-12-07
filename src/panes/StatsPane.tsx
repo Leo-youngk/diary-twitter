@@ -8,7 +8,7 @@ import Icon, { XLogo } from '@/components/Icon';
 import PaneHeader from '@/components/PaneHeader';
 import PaneLayout from '@/components/PaneLayout';
 import { ActivityHeatmap, Tile, TrendLine } from '@/components/StatsParts';
-import { DataDetails, GrowthDashboard, MethodSources } from '@/components/XGrowth';
+import { DataDetails, GrowthDashboard } from '@/components/XGrowth';
 import { checkX } from '@/data/connection';
 import { useMinute, usePosts, useToday, useXAccount, useXFollowers, useXMetrics, useXTweets } from '@/data/hooks';
 import { computePersonalDiaryStats } from '@/lib/diaryStats';
@@ -115,24 +115,65 @@ function PersonalDiaryView({ days }: { days: number }) {
   );
 }
 
-export default function StatsPane() {
+function XStatsView({ days }: { days: number }) {
   const tweets = useXTweets();
   const metrics = useXMetrics();
   const account = useXAccount();
   const followerRows = useXFollowers();
   const now = useMinute() * 60_000;
   const { push } = useNav();
+  const insights = useMemo(() => xInsights(tweets, metrics, days, now), [tweets, metrics, days, now]);
+  const change = useMemo(() => followerChange(followerRows, days, now), [followerRows, days, now]);
+  const time = (at: number) => new Date(at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const onWrite = (writingPrompt: string) => push('Compose', { writingPrompt });
+
+  return (
+    <>
+      <div className="px-4 py-4 md:px-6">
+        {account?.handle ? (
+          <>
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+              <a href={`https://x.com/${account.handle}`} target="_blank" rel="noopener noreferrer" className="text-[13px] text-x-gray hover:text-x-fg">@{account.handle}</a>
+              <p className="text-[14.5px]">
+                <strong className="text-[22px] font-semibold tabular-nums text-x-fg">{account.measuredAt > 0 ? account.followers : '—'}</strong> 关注者
+                {change && (
+                  <span className={cn('ml-2 text-[12.5px] tabular-nums', change.gain > 0 ? 'text-x-blue' : 'text-x-gray')}>
+                    {change.gain > 0 ? '+' : ''}{change.gain} · 自 {time(change.from)}
+                  </span>
+                )}
+              </p>
+            </div>
+            <p className="mt-1 text-[12px] text-x-gray">
+              {insights.originalCount} 条原创 · {insights.replyCount} 条对外回复{account.measuredAt > 0 && ` · 更新于 ${time(account.measuredAt)}`}
+            </p>
+          </>
+        ) : (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-x-border/80 bg-x-darker/40 px-4 py-3">
+            <p className="text-[13.5px] text-x-gray">连接 X 后，在这里查看公开内容反馈。</p>
+            <button type="button" onClick={() => push('Settings', {})} className="shrink-0 text-[13.5px] font-medium text-x-blue">去设置</button>
+          </div>
+        )}
+        {account?.error && <p role="status" className="mt-2 text-[12.5px] text-x-danger">更新失败，下面保留上次数据：{account.error}</p>}
+      </div>
+      <GrowthDashboard insights={insights} handle={account?.handle ?? ''} onWrite={onWrite} />
+      <DataDetails posts={insights.posts} now={now} />
+    </>
+  );
+}
+
+function ChannelStatsView({ channel, days }: { channel: Channel; days: number }) {
+  const now = useMinute() * 60_000;
+  return <ChannelStats channel={channel} days={days} now={now} />;
+}
+
+export default function StatsPane() {
   const [days, setDays] = useState(7);
   const [source, setSource] = useState<StatsSource>('diary');
   const scrollRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const active = useMainTab() === 'stats';
   useScrollChrome(scrollRef, headerRef, active);
-  useEffect(() => { if (active) checkX(); }, [active]);
-  const insights = useMemo(() => xInsights(tweets, metrics, days, now), [tweets, metrics, days, now]);
-  const change = useMemo(() => followerChange(followerRows, days, now), [followerRows, days, now]);
-  const time = (at: number) => new Date(at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const onWrite = (writingPrompt: string) => push('Compose', { writingPrompt });
+  useEffect(() => { if (active && source === 'x') checkX(); }, [active, source]);
 
   return (
     <PaneLayout
@@ -192,39 +233,9 @@ export default function StatsPane() {
       {source === 'diary' ? (
         <PersonalDiaryView days={days} />
       ) : source === 'x' ? (
-        <>
-          <div className="px-4 py-4 md:px-6">
-            {account?.handle ? (
-              <>
-                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-                  <a href={`https://x.com/${account.handle}`} target="_blank" rel="noopener noreferrer" className="text-[13px] text-x-gray hover:text-x-fg">@{account.handle}</a>
-                  <p className="text-[14.5px]">
-                    <strong className="text-[22px] font-semibold tabular-nums text-x-fg">{account.measuredAt > 0 ? account.followers : '—'}</strong> 关注者
-                    {change && (
-                      <span className={cn('ml-2 text-[12.5px] tabular-nums', change.gain > 0 ? 'text-x-blue' : 'text-x-gray')}>
-                        {change.gain > 0 ? '+' : ''}{change.gain} · 自 {time(change.from)}
-                      </span>
-                    )}
-                  </p>
-                </div>
-                <p className="mt-1 text-[12px] text-x-gray">
-                  {insights.originalCount} 条原创 · {insights.replyCount} 条对外回复{account.measuredAt > 0 && ` · 更新于 ${time(account.measuredAt)}`}
-                </p>
-              </>
-            ) : (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-x-border/80 bg-x-darker/40 px-4 py-3">
-                <p className="text-[13.5px] text-x-gray">连接 X 后，在这里查看公开内容反馈。</p>
-                <button type="button" onClick={() => push('Settings', {})} className="shrink-0 text-[13.5px] font-medium text-x-blue">去设置</button>
-              </div>
-            )}
-            {account?.error && <p role="status" className="mt-2 text-[12.5px] text-x-danger">更新失败，下面保留上次数据：{account.error}</p>}
-          </div>
-          <GrowthDashboard insights={insights} handle={account?.handle ?? ''} onWrite={onWrite} />
-          <DataDetails posts={insights.posts} now={now} />
-          <MethodSources noFeedback={insights.noFeedback} />
-        </>
+        <XStatsView days={days} />
       ) : (
-        <ChannelStats channel={source} days={days} now={now} />
+        <ChannelStatsView channel={source} days={days} />
       )}
     </PaneLayout>
   );

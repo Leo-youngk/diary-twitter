@@ -12,8 +12,8 @@ interface PostTextProps {
 }
 
 /**
- * Paragraphs share an observer so measurements are read together after
- * layout. Width and font changes also update whether more text is hidden.
+ * Short tweets that cannot mathematically exceed `lines` skip ResizeObserver
+ * completely, avoiding layout thrash and CLS on the majority of timeline cards.
  */
 export default function PostText({ text, lines, className, moreLabel }: PostTextProps) {
   const ref = useRef<HTMLParagraphElement>(null);
@@ -21,11 +21,16 @@ export default function PostText({ text, lines, className, moreLabel }: PostText
   const [expanded, setExpanded] = useState(false);
   const { fontSize, font } = usePreferences();
 
+  const mightOverflow = text.length >= lines * 18 || text.split('\n').length > Math.max(1, lines - 1);
+
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || expanded) return;
+    if (!el || expanded || !mightOverflow) {
+      setCut(false);
+      return;
+    }
     return observeClampedText(el, setCut);
-  }, [text, lines, expanded, fontSize, font]);
+  }, [text, lines, expanded, mightOverflow, fontSize, font]);
 
   return (
     <>

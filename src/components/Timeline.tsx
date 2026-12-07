@@ -10,29 +10,30 @@ interface TimelineProps {
 }
 
 const INITIAL_ROWS = 16;
-const PAGE = 4;
-// Start rendering the next page this far before the end comes into view.
-const PRELOAD_PX = 2200;
+const PAGE = 10;
+const PRELOAD_PX = 2000;
 
 const renderPost = (id: string) => <PostRow id={id} />;
 
 /**
- * Render enough rows for the first screen, then small batches ahead of the
- * viewport. A concurrent update lets input interrupt the rendering work.
- *
- * Scrolling is left entirely to the browser. A virtualised list had to move
- * the scroll position whenever a row above the screen turned out taller or
- * shorter than estimated, and on iOS every such correction interrupts the
- * momentum of a flick — the stutter when scrolling fast right after launch.
- * Appending below the screen never moves anything.
- *
- * Browsers with scroll anchoring keep incoming posts above the reader from
- * moving the viewport. Older Safari versions receive that compensation here.
+ * Native browser scrolling + concurrent bottom-appended batches. Preserves iOS
+ * flick momentum (never adjusts scrollTop while flicking) and resets batch
+ * limit cleanly when search/filter shrinks the list.
  */
 export default function Timeline({ ids, scrollRef, empty, renderRow = renderPost }: TimelineProps) {
   const [limit, setLimit] = useState(INITIAL_ROWS);
   const listRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const prevLenRef = useRef(ids.length);
+
+  // If a search/filter drastically shrinks the list, cap limit back down cleanly.
+  useEffect(() => {
+    if (ids.length < prevLenRef.current && limit > Math.max(INITIAL_ROWS, ids.length)) {
+      startTransition(() => setLimit(INITIAL_ROWS));
+    }
+    prevLenRef.current = ids.length;
+  }, [ids.length, limit]);
+
   const shown = ids.length > limit ? ids.slice(0, limit) : ids;
   const hasMore = ids.length > shown.length;
 
@@ -40,7 +41,6 @@ export default function Timeline({ ids, scrollRef, empty, renderRow = renderPost
     const sentinel = sentinelRef.current;
     const root = scrollRef.current;
     if (!hasMore || !sentinel || !root) return;
-    // Re-created after every page, so it fires again if the end is still near.
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries[0]?.isIntersecting) return;
@@ -59,8 +59,6 @@ export default function Timeline({ ids, scrollRef, empty, renderRow = renderPost
     const scroller = scrollRef.current;
     const list = listRef.current;
     if (!before || before === ids[0] || !scroller || !list || scroller.scrollTop <= 0) return;
-    // Reading scrollTop already applies native anchoring. Adding the inserted
-    // height again would move the reader twice (Chrome and Safari 27+).
     if (CSS.supports('overflow-anchor', 'auto')) return;
     const inserted = ids.indexOf(before);
     if (inserted <= 0) return;
@@ -68,8 +66,6 @@ export default function Timeline({ ids, scrollRef, empty, renderRow = renderPost
     const readHeight = () => added.reduce((total, row) => total + row.offsetHeight, 0);
     let height = readHeight();
     scroller.scrollTop += height;
-    // A newly inserted long paragraph gets its expansion button after layout.
-    // Compensate that height too, only for rows inserted above the reader.
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
       const next = readHeight();

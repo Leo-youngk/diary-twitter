@@ -1,9 +1,8 @@
 import { useNav } from '@/app/nav';
-import { syncPostToChannel, syncPostToX } from '@/app/publish';
+import { syncPostToPlatform } from '@/app/publish';
 import { copyPost, exportPost, removePost } from '@/app/postOps';
-import { useChannelPost, useXPost, type Post } from '@/data/hooks';
-import { CHANNELS } from '@/lib/channels';
-import type { Channel } from '@/lib/schema';
+import { usePlatformPost, type Post } from '@/data/hooks';
+import { PLATFORMS, PLATFORM_IDS } from '@/lib/channels';
 import ActionSheet, { type SheetAction } from './ActionSheet';
 
 interface PostMenuProps {
@@ -14,22 +13,34 @@ interface PostMenuProps {
   onDeleted?: () => void;
 }
 
-export default function PostMenu({ post, open, onClose, onDeleted }: PostMenuProps) {
+/** Mounted ONLY while open so closed PostRows hold zero delivery-table subscriptions. */
+function PostMenuSheet({ post, onClose, onDeleted }: Omit<PostMenuProps, 'open'>) {
   const { push } = useNav();
-  const x = useXPost(post.id);
-  const substack = useChannelPost('substack', post.id);
-  const threads = useChannelPost('threads', post.id);
-  // Each platform is offered on its own while this post has not asked for it.
-  const offer = (channel: Channel, requested: boolean, row: unknown): SheetAction[] => (post.entryType === 'thought' && !requested && !row
-    ? [{ label: `同步到 ${CHANNELS[channel].name}`, onSelect: () => syncPostToChannel(channel, post.id) }] : []);
+  const x = usePlatformPost('x', post.id);
+  const substack = usePlatformPost('substack', post.id);
+  const threads = usePlatformPost('threads', post.id);
+  const rows = { x, substack, threads } as const;
+
+  const syncActions: SheetAction[] = post.entryType === 'thought'
+    ? PLATFORM_IDS.flatMap((platform) => {
+      const { flag, name } = PLATFORMS[platform];
+      return !post[flag] && !rows[platform]
+        ? [{ label: `同步到 ${name}`, onSelect: () => syncPostToPlatform(platform, post.id) }]
+        : [];
+    })
+    : [];
+
   const actions: SheetAction[] = [
     { label: '编辑', onSelect: () => push('Compose', { editId: post.id }) },
-    ...(post.entryType === 'thought' && !post.xSync && !x ? [{ label: '同步到 X', onSelect: () => syncPostToX(post.id) }] : []),
-    ...offer('substack', post.substackSync, substack),
-    ...offer('threads', post.threadsSync, threads),
+    ...syncActions,
     { label: '复制文本', onSelect: () => void copyPost(post) },
     { label: '导出 Markdown', onSelect: () => exportPost(post) },
     { label: '删除', danger: true, onSelect: () => { removePost(post); onDeleted?.(); } },
   ];
-  return <ActionSheet open={open} actions={actions} onClose={onClose} />;
+  return <ActionSheet open actions={actions} onClose={onClose} />;
+}
+
+export default function PostMenu({ post, open, onClose, onDeleted }: PostMenuProps) {
+  if (!open) return null;
+  return <PostMenuSheet post={post} onClose={onClose} onDeleted={onDeleted} />;
 }

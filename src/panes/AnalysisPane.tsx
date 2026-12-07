@@ -8,12 +8,11 @@ import { Bars, Tile } from '@/components/StatsParts';
 import { checkX } from '@/data/connection';
 import { useMinute, useToday, useXFollowers, useXMetrics, useXTweets } from '@/data/hooks';
 import {
-  followerDays, livePosts, MIN_BASELINE, MIN_GROUP, outliers, patterns, pointsAt, review, WINDOW_DAYS,
+  computeAnalysis, MIN_BASELINE, MIN_GROUP, WINDOW_DAYS,
   type Group, type Outlier, type Week,
 } from '@/lib/analysis';
 import { parseDateKey } from '@/lib/utils';
 
-const DAY = 24 * 3600_000;
 const number = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 });
 const views = (value: number | null) => (value === null ? '—' : number.format(Math.round(value)));
 const times = (ratio: number) => (ratio >= 10 ? String(Math.round(ratio)) : ratio.toFixed(1));
@@ -98,24 +97,16 @@ export default function AnalysisPane() {
   useScrollChrome(scrollRef, headerRef, active);
   useEffect(() => { if (active) checkX(); }, [active]);
 
-  const data = useMemo(() => {
-    const points24 = pointsAt(tweets, metrics, 'h24', now);
-    const from = now - WINDOW_DAYS * DAY;
-    return {
-      week: review(tweets, metrics, followerRows, now),
-      live: livePosts(tweets, metrics, now),
-      standouts: outliers(points24, from),
-      found: patterns(points24, from),
-      days: followerDays(followerRows, today, now),
-    };
-  }, [tweets, metrics, followerRows, today, now]);
-  const { week, live, standouts, found, days } = data;
+  const data = useMemo(
+    () => computeAnalysis(tweets, metrics, followerRows, today, now),
+    [tweets, metrics, followerRows, today, now],
+  );
+  const { review: week, live, outliers: standouts, patterns: found, followerDays: days } = data;
   const { thisWeek, lastWeek } = week;
 
   const pending = [
-    standouts.length === 0 && `超出平常要先有 ${MIN_BASELINE} 条带 24 小时记录的原创`,
-    found.formats.length + found.hours.length === 0 && `形式和时段每组要 ${MIN_GROUP} 条`,
-    found.targets.length + found.delays.length === 0 && '回复对象从这次更新后开始记录',
+    standouts.length === 0 && `超出平常需 ${MIN_BASELINE} 条原创`,
+    found.formats.length + found.hours.length === 0 && `每组需 ${MIN_GROUP} 条`,
   ].filter(Boolean);
   const dayLabel = (key: string) => `${parseDateKey(key).getMonth() + 1}月${parseDateKey(key).getDate()}日`;
 
@@ -127,8 +118,6 @@ export default function AnalysisPane() {
       header={<PaneHeader title="分析" ref={headerRef} right={<button type="button" onClick={() => checkX()} className="py-1.5 text-[13px] font-medium text-x-blue">更新</button>} />}
     >
       <div className="space-y-6 px-4 py-4 md:px-6">
-        <p className="text-[13px] leading-relaxed text-x-gray">只比较发布后同一时点的数据，而且只和你自己之前的帖子对比。</p>
-
         <div>
           <Heading title="近 7 天概览" note="括号为前 7 天" />
           <div className="mt-3 grid grid-cols-2 gap-2.5">
@@ -218,16 +207,8 @@ export default function AnalysisPane() {
         )}
 
         {pending.length > 0 && (
-          <p className="border-t border-x-border/70 pt-4 text-[12px] leading-relaxed text-x-gray">还在积累：{pending.join('；')}。</p>
+          <p className="border-t border-x-border/70 pt-4 text-[12px] text-x-gray">样本积累中：{pending.join(' · ')}</p>
         )}
-
-        <details className="text-[12px] leading-relaxed text-x-gray">
-          <summary className="cursor-pointer py-1 font-medium hover:text-x-fg">计算口径说明</summary>
-          <p className="mt-2">每条帖子在发布后 30 分钟、2 小时、24 小时、48 小时各记一次，比较只用同一时点的记录。「平常」是它之前最多 10 条原创在同一时点的浏览中位数，至少要有 {MIN_BASELINE} 条才比；形式、时段、回复对象每组至少 {MIN_GROUP} 条，并且至少有两组才比。</p>
-          <p className="mt-2">「收到他人互动」指赞、他人回复、转发、引用、收藏中至少一项，已扣除自己的补充；没报全的记录不计入分母。浏览不是独立读者，也不是推荐分。关注者只看净变化，不归到某一条帖子。</p>
-          <p className="mt-2">这些是你自己账号里的规律，样本小，只说明值得多试，不证明因果。</p>
-          <a href="https://github.com/Leo-youngk/diary-twitter/blob/master/docs/2026-10-05-creator-data-practices.md" target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-x-blue hover:underline">别人怎么用数据养号 ↗</a>
-        </details>
       </div>
     </PaneLayout>
   );

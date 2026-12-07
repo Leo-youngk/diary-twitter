@@ -10,7 +10,7 @@ import { isWideDesktop, showDesktopPanel } from './desktopPanel';
  * burst of taps could leave the stack mid-transition.
  */
 
-const LOCK_MS = 450; // a little longer than the 350ms transition
+const LOCK_MS = 320; // matches the transition without blocking the next tap
 const COMPOSE_LOCK_MS = 150; // the editor opens immediately, without a transition
 
 let lockedUntil = 0;

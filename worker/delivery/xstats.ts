@@ -1,6 +1,7 @@
 import type { MergeableStore } from 'tinybase';
+import { recordContent } from '../../src/lib/sync';
 import { BufferApiError, bufferConfigured, fetchXChannel, fetchOrganizationId, tweetIdOf, type BufferEnv } from '../buffer';
-import { getMeta, setMeta } from '../d1';
+import { getMeta, hydrateStore, loadRecordsByKeys, loadRecordsByPrefixes, saveStoreKeys, setMeta } from '../d1';
 import { dueStages, hasMetric, hotRefreshDue, METRICS, parseMetrics, type Metric } from '../../src/lib/xMetrics';
 import type { XTweetRow } from '../../src/lib/schema';
 
@@ -392,4 +393,60 @@ export async function runXStats(sql: D1Database, store: MergeableStore, env: Buf
   );
   return Math.max(next, now + 60_000);
 }
+
+const QUIET_EVERY_MS = 15 * 60_000;
+const USER_ACTIVE_WINDOW_MS = 30 * 60_000;
+
+/**
+ * O(X-only) incremental X stats runner: never loads the diary's 100k posts or
+ * replies, only persists mutated X rows, and relaxes polling to 15 min when
+ * the user is away and no hot tweet or history walk is active.
+ */
+export async function runXStatsIncremental(db: D1Database, env: BufferEnv, now: number): Promise<number> {
+  if (!bufferConfigured(env)) return Infinity;
+  const xRecords = await loadRecordsByPrefixes(db, ['r:xaccount:', 'r:xfollowers:', 'r:xtweets:', 'r:xmetrics:', 'r:xposts:']);
+  const { store, baseline } = hydrateStore(xRecords);
+
+  // Only fetch the specific posts/replies for newly-sent xposts not yet in xtweets.
+  const neededSourceKeys: string[] = [];
+  for (const [id, row] of Object.entries(store.getTable('xposts'))) {
+    const tweetId = row.state === 'sent' ? tweetIdOf(String(row.link ?? '')) : undefined;
+    if (!tweetId || store.hasRow('xtweets', tweetId)) continue;
+    neededSourceKeys.push(row.kind === 'reply' ? `r:replies:${id}` : `r:posts:${id}`);
+  }
+  if (neededSourceKeys.length > 0) {
+    const sources = await loadRecordsByKeys(db, neededSourceKeys);
+    store.transaction(() => {
+      for (const rec of sources) {
+        store.applyMergeableChanges(recordContent(rec));
+        baseline.set(rec.key, rec.data);
+      }
+    });
+  }
+
+  const dirty = new Set<string>();
+  const listeners = (['xaccount', 'xfollowers', 'xtweets', 'xmetrics'] as const).map((table) =>
+    store.addRowListener(table, null, (_s, t, rowId) => { dirty.add(`r:${t}:${rowId}`); }),
+  );
+  try {
+    let next = await runXStats(db, store, env, now);
+    await saveStoreKeys(db, store, baseline, dirty);
+    // Adaptive quiet cadence: when no hot tweet, no active walk, and user is away, poll every 15m instead of 1m.
+    if (next === now + NEW_EVERY_MS) {
+      const hasWalk = Boolean(await getMeta(db, 'x_walk_cursor'));
+      const activeAt = Number(await getMeta(db, 'x_user_active_at') ?? 0);
+      const userActive = now - activeAt < USER_ACTIVE_WINDOW_MS;
+      const hasHot = Object.values(store.getTable('xtweets') as Record<string, TweetRow>).some((row) => {
+        if (row.gone) return false;
+        const created = Date.parse(row.createdAt ?? '');
+        return Number.isFinite(created) && now - created <= 2 * HOUR + 10 * 60_000;
+      });
+      if (!hasWalk && !userActive && !hasHot) next = now + QUIET_EVERY_MS;
+    }
+    return next;
+  } finally {
+    listeners.forEach((id) => store.delListener(id));
+  }
+}
+
 

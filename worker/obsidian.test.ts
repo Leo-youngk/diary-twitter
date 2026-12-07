@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentVersions, diffEvents, normalizePost, postVersion, type LegacyShapePost } from './obsidian';
+import { currentVersions, diffEvents, normalizePost, postVersion, type LegacyShapePost } from './delivery/obsidian';
 
 /**
  * Reference: the hash the pre-rebuild integration (lib/obsidianIntegration.ts

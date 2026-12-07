@@ -61,13 +61,17 @@ export function channelStats(
       if (value !== null) totals[key] = (totals[key] ?? 0) + value;
     }
   }
+  let measuredAt = 0;
+  for (const row of Object.values(metrics)) {
+    if (row.measuredAt > measuredAt) measuredAt = row.measuredAt;
+  }
   const values = Object.values(rows);
   return {
     posts,
     totals,
     measured: posts.filter((post) => post.metrics).length,
-    measuredAt: Math.max(0, ...Object.values(metrics).map((row) => row.measuredAt)),
+    measuredAt,
     pending: values.filter((row) => row.state === 'queued' || row.state === 'sending' || row.state === 'publishing').length,
-    failed: values.filter((row) => row.state === 'failed').length,
+    failed: values.filter((row) => row.state === 'failed' || row.state === 'unknown').length,
   };
 }

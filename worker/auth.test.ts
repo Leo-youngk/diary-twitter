@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bearer, issueToken, passphraseMatches, SYNC_PROTOCOL, tokenFromProtocols, verifyToken } from './auth';
+import { bearer, issueToken, passphraseMatches, verifyToken } from './auth';
 
 describe('device tokens', () => {
   it('verifies a token it issued and returns its device id', async () => {
@@ -21,11 +21,9 @@ describe('device tokens', () => {
     expect(await passphraseMatches('k7m2-p9qx', 'k7m2-p9qy')).toBe(false);
   });
 
-  it('reads the token from the WebSocket subprotocols and from a bearer header', () => {
-    expect(tokenFromProtocols(`${SYNC_PROTOCOL}, abc.def`)).toBe('abc.def');
-    expect(tokenFromProtocols('abc.def')).toBeNull();
-    expect(tokenFromProtocols(null)).toBeNull();
+  it('reads the token from a bearer header', () => {
     expect(bearer('Bearer abc.def')).toBe('abc.def');
+    expect(bearer('bearer abc.def')).toBe('abc.def');
     expect(bearer(undefined)).toBeNull();
   });
 });

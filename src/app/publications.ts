@@ -1,15 +1,15 @@
-import { useSyncExternalStore } from 'react';
 import { CHANNEL_IDS } from '@/lib/channels';
 import type { Channel } from '@/lib/schema';
+import { createStore } from './storeFactory';
 
 export interface Publication {
   id: string;
   table: 'posts' | 'replies';
   requestedX: boolean;
   skippedX: boolean;
-  /** The other platforms it was sent to; absent in what an older build saved. */
   channels?: Channel[];
 }
+
 const KEY = 'diary-publishing';
 function read(): Publication[] {
   try {
@@ -19,17 +19,20 @@ function read(): Publication[] {
       && (item.channels === undefined || (Array.isArray(item.channels) && item.channels.every((channel: unknown) => CHANNEL_IDS.includes(channel as Channel))))).slice(-5) : [];
   } catch { return []; }
 }
-let publications = read();
-const listeners = new Set<() => void>();
+
+const pubStore = createStore<Publication[]>(read());
+
 function update(next: Publication[]): void {
-  publications = next;
-  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* progress still works in memory */ }
-  listeners.forEach(listener => listener());
+  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* in-memory only */ }
+  pubStore.set(next);
 }
+
 export function trackPublication(publication: Publication): void {
-  update([...publications.filter(item => item.id !== publication.id), publication].slice(-5));
+  update([...pubStore.get().filter((item) => item.id !== publication.id), publication].slice(-5));
 }
-export function dismissPublication(id: string): void { update(publications.filter(item => item.id !== id)); }
-export function usePublications(): Publication[] {
-  return useSyncExternalStore(listener => { listeners.add(listener); return () => listeners.delete(listener); }, () => publications);
+
+export function dismissPublication(id: string): void {
+  update(pubStore.get().filter((item) => item.id !== id));
 }
+
+export const usePublications = pubStore.useValue;

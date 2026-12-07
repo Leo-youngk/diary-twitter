@@ -1,8 +1,7 @@
 import { memo } from 'react';
 import { useNav } from '@/app/nav';
 import { usePreferences } from '@/app/preferences';
-import { useMinute, usePost, useProfile, useReply, useXPost } from '@/data/hooks';
-import { formatCompactTime } from '@/lib/utils';
+import { usePost, useProfileIdentity, useReply, useXPost } from '@/data/hooks';
 import Avatar from './Avatar';
 import PostTime from './PostTime';
 import { ChannelMarks, ChannelStatuses } from './ChannelDelivery';
@@ -11,16 +10,15 @@ import XDeliveryStatus from './XDeliveryStatus';
 
 /**
  * A 追加 on its own, quoting its post as a calm inline reference underneath.
- * Adapts to both standard Twitter flow and immersive Focus reading mode.
+ * Delegates relative time ticking to <PostTime> so historical replies never re-render every 60s.
  */
 function ReplyListItem({ id }: { id: string }) {
   const reply = useReply(id);
   const post = usePost(reply?.postId ?? '');
-  const profile = useProfile();
+  const profile = useProfileIdentity();
   const { readingMode } = usePreferences();
   const x = useXPost(id);
   const { push } = useNav();
-  useMinute();
   if (!reply) return null;
 
   const focus = readingMode === 'focus';
@@ -36,7 +34,7 @@ function ReplyListItem({ id }: { id: string }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 text-[14px] leading-5">
           {!focus && <span className="max-w-[58%] shrink-0 truncate font-semibold text-x-fg">{profile.displayName}</span>}
-          <span className="shrink-0 text-[13px] text-x-gray">{!focus && '· '}{formatCompactTime(reply.createdAt)}</span>
+          <span className="shrink-0 text-[13px] text-x-gray">{!focus && '· '}<PostTime date={reply.createdAt} /></span>
           <span className="shrink-0 text-[12px] text-x-gray/80">· 追加</span>
           <span className="inline-flex items-center gap-1 opacity-75">
             <XMark x={x} size={11} />

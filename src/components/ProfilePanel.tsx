@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { setProfileOpen, useProfileOpen } from '@/app/profilePanel';
+import { useRef } from 'react';
+import { setProfileOpen, useProfileMounted, useProfileOpen } from '@/app/profilePanel';
 import { cn } from '@/lib/utils';
 import ProfileView from './ProfileView';
 
@@ -14,8 +14,7 @@ const CLOSE_DRAG_PX = 80;
  */
 export default function ProfilePanel() {
   const open = useProfileOpen();
-  const [opened, setOpened] = useState(false);
-  if (open && !opened) setOpened(true);
+  const opened = useProfileMounted();
   const panelRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; dx: number; horizontal: boolean | null } | null>(null);
 

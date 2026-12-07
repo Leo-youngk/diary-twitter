@@ -6,8 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { recordContent, splitContent, encodeJson, decodeJson } from '../src/lib/sync';
 import { CHANNEL_LEDGERS, databasePaused, dirtyJobs, ensureSchema, execute, getMeta, ledgerSql, loadStore, pull, query, saveRecord, saveRecords, saveStore, setMeta } from './d1';
 import { concernedJobs, nextDeliveryAt, runJob } from './jobs';
-import { runX, insertLedgerRow, publishedDuplicate } from './delivery/x';
-import { runChannel, SUBSTACK, THREADS, type Channel } from './delivery/channel';
+import { runX, runChannel, insertLedgerRow, publishedDuplicate, SUBSTACK, THREADS, type Channel } from './delivery/publish';
 import type { Env } from './env';
 import { migrateLegacy, type LegacySnapshot } from './migrate';
 import { d1Login } from './d1-login';
@@ -349,7 +348,7 @@ describe('D1 X delivery safety and task leases', () => {
     vi.stubGlobal('fetch',vi.fn());
     const loaded=await loadStore(db); await runX(db,loaded.store,env(),Date.now(),()=>saveStore(db,loaded.store,loaded.baseline));
     expect(fetch).not.toHaveBeenCalled();
-    expect(loaded.store.getCell('xposts','p','state')).toBe('failed');
+    expect(loaded.store.getCell('xposts','p','state')).toBe('unknown');
     expect(loaded.store.getCell('xposts','old','state')).toBe('sent');
   });
   it('allows one concurrent job owner and preserves work arriving during a run', async () => {
@@ -563,14 +562,14 @@ describe('D1 Substack Notes delivery', () => {
     } }));
     let { store } = await pass();
     expect(duringRequest).toEqual(['sending', 'sending']);
-    expect(store.getRow('substackposts', 'p')).toMatchObject({ state: 'failed', error: expect.stringContaining('请先到 Substack 确认') });
+    expect(store.getRow('substackposts', 'p')).toMatchObject({ state: 'unknown', error: expect.stringContaining('请先到 Substack 确认') });
 
     await execute(db, `UPDATE diary3_substack SET state='sending', updated_at=? WHERE id='p'`, Date.now() - 120_000);
     const fetchMock = buffer();
     vi.stubGlobal('fetch', fetchMock);
     ({ store } = await pass());
     expect(published(fetchMock)).toEqual([]);
-    expect(store.getRow('substackposts', 'p')).toMatchObject({ state: 'failed', error: expect.stringContaining('中断') });
+    expect(store.getRow('substackposts', 'p')).toMatchObject({ state: 'unknown', error: expect.stringContaining('中断') });
   });
 
   it('waits out a rate limit for every Buffer request before trying again', async () => {
@@ -866,17 +865,22 @@ describe('D1 Threads delivery and independent platforms', () => {
     await ensureSchema(db);
     await Promise.all([runJob(env(), 'substack'), runJob(env(), 'threads')]);
     await upload(createMergeableStore().setRow('posts', 't', { content: 'Threads', entryType: 'thought', threadsSync: true, createdAt: at() }));
-    let loads = 0;
+    let reads = 0;
+    let fullScans = 0;
     const counting = { ...db, prepare: (sql: string) => {
-      if (sql.startsWith('SELECT key,data FROM diary3_records')) loads++;
+      if (sql.includes('FROM diary3_records')) {
+        reads++;
+        if (!sql.includes('WHERE')) fullScans++;
+      }
       return db.prepare(sql);
     } } as D1Database;
     vi.stubGlobal('fetch', buffer());
     await dirtyJobs(db, ['threads']);
     await runJob({ ...env(), DB: counting }, 'substack');
-    expect(loads).toBe(0);
+    expect(reads).toBe(0);
     await runJob({ ...env(), DB: counting }, 'threads');
-    expect(loads).toBe(1);
+    expect(reads).toBeGreaterThan(0);
+    expect(fullScans).toBe(0);
   });
 });
 

@@ -1,9 +1,5 @@
 // X counts characters by "weight", not by length: most CJK characters and emoji
-// weigh 2. This account has X Premium; Buffer supports long posts. The ranges below are
-// the ones from X's published twitter-text v3 config (weight 1 = Latin-ish
-// text and common punctuation, everything else weighs 2; a URL is always 23).
-// Grapheme clusters are not merged, so emoji sequences are over-counted, which
-// only affects the advisory counter. Buffer, not this estimate, validates delivery.
+// weigh 2. This account has X Premium; Buffer supports long posts.
 
 export const X_MAX_WEIGHT = 25_000;
 
@@ -26,8 +22,10 @@ export function xWeightedLength(text: string): number {
     total += URL_WEIGHT;
     return '';
   });
-  for (const char of Array.from(withoutUrls)) {
-    total += charWeight(char.codePointAt(0) ?? 0);
+  for (let i = 0; i < withoutUrls.length; ) {
+    const cp = withoutUrls.codePointAt(i)!;
+    total += charWeight(cp);
+    i += cp > 0xffff ? 2 : 1;
   }
   return total;
 }

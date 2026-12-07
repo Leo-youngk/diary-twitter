@@ -1,5 +1,3 @@
-import { SYNC_PROTOCOL } from '../src/lib/schema';
-
 // Device tokens: `<deviceId>.<signature>`, where the signature is
 // HMAC-SHA256(SESSION_SECRET, deviceId). A device gets one by typing the
 // passphrase once and keeps it for good; nothing is stored on the server.
@@ -40,15 +38,6 @@ export async function verifyToken(secret: string, token: string | null | undefin
 
 export function passphraseMatches(expected: string, given: string): Promise<boolean> {
   return sameText(expected, given.trim());
-}
-
-export { SYNC_PROTOCOL };
-
-/** Browsers cannot set headers on a WebSocket, so the token rides as a subprotocol. */
-export function tokenFromProtocols(header: string | null): string | null {
-  const offered = (header ?? '').split(',').map((item) => item.trim());
-  if (!offered.includes(SYNC_PROTOCOL)) return null;
-  return offered.find((item) => item !== SYNC_PROTOCOL) ?? null;
 }
 
 export function bearer(header: string | null | undefined): string | null {

@@ -10,9 +10,9 @@ interface AvatarProps {
 }
 
 export default function Avatar({ src, name, size = 44, className }: AvatarProps) {
-  const [failed, setFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const style = { width: size, height: size };
-  if (!src || failed) {
+  if (!src || failedSrc === src) {
     return (
       <div
         style={{ ...style, fontSize: Math.round(size * 0.4) }}
@@ -26,10 +26,12 @@ export default function Avatar({ src, name, size = 44, className }: AvatarProps)
     <img
       src={imageSrc(src)}
       alt=""
+      loading="lazy"
+      decoding="async"
       style={style}
       className={cn('rounded-full object-cover shrink-0 bg-x-darker', className)}
       draggable={false}
-      onError={() => setFailed(true)}
+      onError={() => setFailedSrc(src)}
     />
   );
 }

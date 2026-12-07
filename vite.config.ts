@@ -13,24 +13,20 @@ function buildId(): string {
 }
 
 export default defineConfig({
-  // Shown in 设置, so it is always clear which version a device is running.
   define: { __BUILD_ID__: JSON.stringify(buildId()) },
   plugins: [
     react(),
-    // Runs worker/index.ts (and its Durable Object) inside workerd in dev, and
-    // builds it next to the client for `wrangler deploy`.
     cloudflare(),
     VitePWA({
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.ts',
-      // The manifest is a static file in public/, and registration is done by
-      // src/lib/swUpdate.ts so updates can wait for a safe moment.
+      // Registration is done by src/app/swUpdate.ts so updates wait for a safe moment.
       manifest: false,
       injectRegister: false,
       injectManifest: {
-        // App shell only. Fonts and images are cached at runtime when used.
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,json}'],
+        // App shell only: core JS/CSS/HTML and essential icons/manifest.
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
         globIgnores: ['**/node_modules/**'],
       },
       devOptions: { enabled: false },
@@ -39,6 +35,5 @@ export default defineConfig({
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
-  // Matches .claude/launch.json.
   server: { port: 3000 },
 });

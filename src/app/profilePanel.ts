@@ -1,19 +1,12 @@
-import { useSyncExternalStore } from 'react';
+import { createStore } from './storeFactory';
 
-/** The profile page that slides in from the left when the avatar is tapped. */
-
-let open = false;
-const listeners = new Set<() => void>();
+const openStore = createStore(false);
+const everOpenedStore = createStore(false);
 
 export function setProfileOpen(next: boolean): void {
-  if (next === open) return;
-  open = next;
-  listeners.forEach((listener) => listener());
+  if (next) everOpenedStore.set(true);
+  openStore.set(next);
 }
 
-export function useProfileOpen(): boolean {
-  return useSyncExternalStore(
-    (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
-    () => open,
-  );
-}
+export const useProfileOpen = openStore.useValue;
+export const useProfileMounted = everOpenedStore.useValue;

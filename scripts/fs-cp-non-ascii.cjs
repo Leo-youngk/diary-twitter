@@ -1,9 +1,9 @@
 // Preloaded into the build by scripts/deploy.mjs.
 //
 // Node 24's fs.cpSync / fs.promises.cp copy nothing when a path contains
-// non-ASCII characters (this project lives in E:\复刻推特), and the OpenNext
-// build depends on both. For such paths, fall back to a plain recursive copy
-// built on copyFileSync, which is unaffected. ASCII paths keep Node's own copy.
+// non-ASCII characters (e.g. a Chinese Windows directory). For such paths,
+// fall back to a plain recursive copy built on copyFileSync, which is
+// unaffected. ASCII paths keep Node's own copy.
 const fs = require('node:fs');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');

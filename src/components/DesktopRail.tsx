@@ -3,7 +3,7 @@ import { acquireNavigation } from '@/app/nav';
 import { openComposer } from '@/app/keyboard';
 import { isWideDesktop, returnToDesktopMain, writeOnDesktop } from '@/app/desktopPanel';
 import { setMainTab, useMainTab, type MainTab } from '@/app/mainTab';
-import { useProfile } from '@/data/hooks';
+import { useProfileIdentity } from '@/data/hooks';
 import { cn } from '@/lib/utils';
 import Avatar from './Avatar';
 import { MAIN_TABS } from './BottomNav';
@@ -19,7 +19,7 @@ const TAB_KEYS: Record<MainTab, string> = {
 /** Wide screens: Linear × Notion restraint — crisp left navigation rail with subtle keyboard hints. */
 export default function DesktopRail() {
   const current = useMainTab();
-  const profile = useProfile();
+  const profile = useProfileIdentity();
 
   const goMain = (tab: MainTab) => {
     setMainTab(tab);
@@ -91,7 +91,7 @@ export default function DesktopRail() {
         <button
           type="button"
           aria-label="日历"
-          onClick={() => actions.push('Calendar', {})}
+          onClick={() => { if (acquireNavigation()) actions.push('Calendar', {}); }}
           className={navRow(false)}
         >
           <Icon name="calendar" size={19} />
@@ -101,7 +101,7 @@ export default function DesktopRail() {
         <button
           type="button"
           aria-label="设置"
-          onClick={() => actions.push('Settings', {})}
+          onClick={() => { if (acquireNavigation()) actions.push('Settings', {}); }}
           className={navRow(false)}
         >
           <Icon name="gear" size={19} />
@@ -127,7 +127,7 @@ export default function DesktopRail() {
       {/* Profile anchor */}
       <button
         type="button"
-        onClick={() => actions.push('Profile', {})}
+        onClick={() => { if (acquireNavigation()) actions.push('Profile', {}); }}
         className="mt-auto flex items-center justify-center gap-2.5 rounded-xl p-2 text-left transition-colors hover:bg-x-hover lg:justify-start"
       >
         <Avatar src={profile.avatar} name={profile.displayName} size={34} />

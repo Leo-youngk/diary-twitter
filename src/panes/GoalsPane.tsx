@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
 import { haptic } from '@/app/haptics';
 import { useMainTab } from '@/app/mainTab';
@@ -299,6 +299,15 @@ const HistoryGoal = memo(function HistoryGoal({ id }: { id: string }) {
   );
 });
 
+function HistoryGoalList({ day }: { day: string }) {
+  const ids = useGoalIds(day);
+  return (
+    <ul className="px-5 pb-3.5 pl-12 md:px-7 md:pl-14">
+      {ids.map((id) => <HistoryGoal key={id} id={id} />)}
+    </ul>
+  );
+}
+
 /** One past day on a single quiet line; tap it to see (and still tick off) its goals. */
 const HistoryDay = memo(function HistoryDay({
   day,
@@ -311,15 +320,14 @@ const HistoryDay = memo(function HistoryDay({
   today: string;
   entry: DayProgress;
   expanded: boolean;
-  onToggle: () => void;
+  onToggle: (day: string) => void;
 }) {
-  const ids = useGoalIds(day);
   const name = relativeDayName(day, today);
   return (
     <li className="border-b border-x-border/70 last:border-b-0">
       <button
         type="button"
-        onClick={onToggle}
+        onClick={() => onToggle(day)}
         aria-expanded={expanded}
         className="flex min-h-[48px] w-full items-center gap-3 px-5 py-3 text-left transition-colors active:bg-x-hover hover:bg-x-hover/60 md:px-7"
       >
@@ -330,11 +338,7 @@ const HistoryDay = memo(function HistoryDay({
         </span>
         <Icon name="chevronRight" size={14} className={cn('shrink-0 text-x-gray transition-transform duration-150', expanded && 'rotate-90')} />
       </button>
-      {expanded && (
-        <ul className="px-5 pb-3.5 pl-12 md:px-7 md:pl-14">
-          {ids.map((id) => <HistoryGoal key={id} id={id} />)}
-        </ul>
-      )}
+      {expanded && <HistoryGoalList day={day} />}
     </li>
   );
 });
@@ -347,11 +351,14 @@ export default function GoalsPane() {
   useScrollChrome(scrollRef, null, useMainTab() === 'goals');
   const [shown, setShown] = useState(HISTORY_PAGE);
   const [openDays, setOpenDays] = useState<Record<string, boolean>>({});
-  const past = [...progress.keys()].filter((day) => day < today && progress.get(day)!.total > 0).sort().reverse();
+  const past = useMemo(
+    () => [...progress.keys()].filter((day) => day < today && progress.get(day)!.total > 0).sort().reverse(),
+    [progress, today],
+  );
 
-  const toggleDay = (day: string) => {
+  const toggleDay = useCallback((day: string) => {
     setOpenDays((prev) => ({ ...prev, [day]: !prev[day] }));
-  };
+  }, []);
 
   return (
     <div ref={scrollRef} data-scroll-root className="relative h-full overflow-y-auto pb-28 md:pb-12">
@@ -372,7 +379,7 @@ export default function GoalsPane() {
                 today={today}
                 entry={progress.get(day)!}
                 expanded={Boolean(openDays[day])}
-                onToggle={() => toggleDay(day)}
+                onToggle={toggleDay}
               />
             ))}
             {past.length > shown && (

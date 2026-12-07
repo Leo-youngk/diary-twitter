@@ -128,7 +128,7 @@ function DeliveryRows({ network, logo, rows, command }: {
   command: (id: string, command: Exclude<XCommand, ''>) => void;
 }) {
   const entries = Object.entries(rows);
-  const failed = entries.filter(([, row]) => row.state === 'failed');
+  const failed = entries.filter(([, row]) => row.state === 'failed' || row.state === 'unknown');
   const pending = entries.filter(([, row]) => row.state === 'queued' || row.state === 'sending' || row.state === 'publishing');
   const sent = entries.filter(([, row]) => row.state === 'sent').length;
   const textOf = (id: string, kind: string) => String(
@@ -140,7 +140,7 @@ function DeliveryRows({ network, logo, rows, command }: {
         {logo}
         <span className="tabular-nums">
           {pending.length > 0 ? `${pending.length} 条正在发` : `已发出 ${sent} 条`}
-          {failed.length > 0 && ` · ${failed.length} 条失败`}
+          {failed.length > 0 && ` · ${failed.length} 条待处理`}
         </span>
       </Row>
       {pending.map(([id, row]) => (
@@ -151,16 +151,23 @@ function DeliveryRows({ network, logo, rows, command }: {
             : row.state === 'sending' ? '正在确认发送结果；暂时不要重复发布' : `等待发送到 ${network}`)}</p>
         </div>
       ))}
-      {failed.map(([id, row]) => (
-        <div key={id} className="border-t border-x-border/70 px-4 py-3">
-          <p className="line-clamp-2 text-[14.5px] text-x-fg">{row.kind === 'reply' ? '追加：' : ''}{textOf(id, row.kind) || '（已删除）'}</p>
-          <p className="mt-1 text-[13px] text-x-danger">{row.error}</p>
-          <div className="mt-2 flex gap-4 text-[14px]">
-            <button type="button" onClick={() => command(id, 'retry')} className="font-semibold text-x-blue">重试</button>
-            <button type="button" onClick={() => command(id, 'dismiss')} className="text-x-gray">放弃</button>
+      {failed.map(([id, row]) => {
+        const unknown = row.state === 'unknown';
+        return (
+          <div key={id} className="border-t border-x-border/70 px-4 py-3">
+            <p className="line-clamp-2 text-[14.5px] text-x-fg">{row.kind === 'reply' ? '追加：' : ''}{textOf(id, row.kind) || '（已删除）'}</p>
+            <p className={`mt-1 text-[13px] ${unknown ? 'text-amber-600 dark:text-amber-400' : 'text-x-danger'}`}>
+              {unknown ? '发布结果未知：' : ''}{row.error}
+            </p>
+            <div className="mt-2 flex gap-4 text-[14px]">
+              <button type="button" onClick={() => command(id, 'retry')} className="font-semibold text-x-blue">
+                {unknown ? '确认未发后重试' : '重试'}
+              </button>
+              <button type="button" onClick={() => command(id, 'dismiss')} className="text-x-gray">放弃</button>
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </>
   );
 }
@@ -169,7 +176,7 @@ function XSection() {
   const profile = useProfile();
   const xposts = useXPosts();
   return (
-    <Section title="同步到 X" footer="新帖默认经 Buffer 发到 X，也可选择暂不同步，保存后再点击「同步到 X」。已支持 X Premium 长文；追加会以引用原帖的形式发出。之后在这里编辑或删除，不会改动 X 上的内容。">
+    <Section title="同步到 X" footer="经 Buffer 同步，支持长文与引用追加；编辑或删除不影响 X 上已发内容。">
       <Row label="发帖时默认同步到 X">
         <Switch label="发帖时默认同步到 X" checked={profile.xSyncEnabled} onChange={(xSyncEnabled) => updateProfile({ xSyncEnabled })} />
       </Row>
@@ -179,8 +186,8 @@ function XSection() {
 }
 
 const CHANNEL_NOTES: Record<Channel, string> = {
-  substack: '经 Buffer 发成 Substack Note（Buffer 免费版即可），需先在 Buffer 里连接 Substack。用 + 写的几条合成一条 Note，追加单独发一条并附上原 Note 的链接。只发文字，不发长文。',
-  threads: '经 Buffer 发到 Threads（Buffer 免费版即可），需先在 Buffer 里连接 Threads。每条最多 500 字；用 + 写的几条作为串发出，追加单独发一条并附上原帖的链接。只发文字。',
+  substack: '经 Buffer 发布为 Substack Note（仅文字）；需在 Buffer 连接 Substack。',
+  threads: '经 Buffer 发布到 Threads（每条 ≤500 字节自动分串）；需在 Buffer 连接 Threads。',
 };
 
 function ChannelSection({ channel }: { channel: Channel }) {
@@ -189,7 +196,7 @@ function ChannelSection({ channel }: { channel: Channel }) {
   const { name, setting } = CHANNELS[channel];
   const enabled = profile[setting];
   return (
-    <Section title={`同步到 ${name}`} footer={`${CHANNEL_NOTES[channel]}写帖时可以单独关掉；在这里编辑或删除，不会改动 ${name} 上的内容。`}>
+    <Section title={`同步到 ${name}`} footer={CHANNEL_NOTES[channel]}>
       <Row label={`发帖时默认同步到 ${name}`}>
         <Switch label={`发帖时默认同步到 ${name}`} checked={enabled} onChange={(value) => updateProfile({ [setting]: value })} />
       </Row>

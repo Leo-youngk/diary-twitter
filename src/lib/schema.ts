@@ -44,7 +44,7 @@ export interface ReplyRow {
   thread: boolean;
 }
 
-export type XState = 'queued' | 'sending' | 'publishing' | 'sent' | 'failed' | 'dismissed';
+export type XState = 'queued' | 'sending' | 'publishing' | 'sent' | 'failed' | 'unknown' | 'dismissed';
 export type XCommand = '' | 'send' | 'retry' | 'dismiss';
 
 /** Written by the server; the client only ever writes `command`. */
@@ -60,7 +60,10 @@ export interface XPostRow {
 /** A post's delivery to Substack or Threads (through Buffer), kept like its X delivery. */
 export type ChannelPostRow = XPostRow;
 
-/** The platforms other than X, each with its own delivery and numbers. */
+/** All social publishing platforms supported by the app. */
+export type Platform = 'x' | 'substack' | 'threads';
+
+/** The platforms other than X, each with its own Buffer metrics table. */
 export type Channel = 'substack' | 'threads';
 
 /**
@@ -328,8 +331,6 @@ export const VALUES_SCHEMA = {
 } as const;
 
 export const ROW_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
-/** WebSocket subprotocol of the sync connection; the device token is offered next to it. */
-export const SYNC_PROTOCOL = 'diary-sync';
 export const BLOB_HASH_PATTERN = /^[0-9a-f]{64}$/;
 const BLOB_REF_PATTERN = /^blob:([0-9a-f]{64})$/;
 

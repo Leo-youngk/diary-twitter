@@ -27,6 +27,7 @@ function status({ name, row }: Delivery, online: boolean): Status {
   if (row?.state === 'sent') return { kind: 'sent' };
   if (row?.state === 'dismissed') return { kind: 'dismissed', detail: row.error || '' };
   if (row?.state === 'failed') return { kind: 'failed', message: `${name} 同步失败`, detail: row.error || '请稍后重试' };
+  if (row?.state === 'unknown') return { kind: 'failed', message: `${name} 发布结果未知`, detail: row.error || `可能已发出，请先到 ${name} 确认后再重试` };
   return {
     kind: 'pending',
     message: row?.state === 'publishing' ? `正在确认 ${name} 发布结果` : row?.state === 'sending' ? `正在发送到 ${name}` : `等待发送到 ${name}`,

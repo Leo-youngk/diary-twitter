@@ -1,5 +1,5 @@
-import { CHANNELS } from '@/lib/channels';
-import type { Channel, GoalRow, PostRow, ProfileValues, ReplyRow, XCommand } from '@/lib/schema';
+import { PLATFORMS } from '@/lib/channels';
+import type { Channel, GoalRow, Platform, PostRow, ProfileValues, ReplyRow, XCommand } from '@/lib/schema';
 import { X_MAX_WEIGHT, xWeightedLength } from '@/lib/xText';
 import { indexes, store } from './store';
 
@@ -14,15 +14,14 @@ export function fitsOnX(text: string): boolean {
   return xWeightedLength(text) <= X_MAX_WEIGHT;
 }
 
-/** A reply follows its post and the default switch; text length never drops an X request. */
-export function replyWillSyncToX(postId: string): boolean {
-  return store.getValue('xSyncEnabled') && store.getCell('posts', postId, 'xSync') === true;
+/** Each platform on its own: a reply follows its post there while that platform's default switch is on. */
+export function replyWillSyncTo(platform: Platform, postId: string): boolean {
+  const { setting, flag } = PLATFORMS[platform];
+  return store.getValue(setting) === true && store.getCell('posts', postId, flag) === true;
 }
 
-/** Each platform on its own: a reply follows its post there, while that platform's default switch is on. */
-export function replyWillSyncTo(channel: Channel, postId: string): boolean {
-  const { setting, flag } = CHANNELS[channel];
-  return store.getValue(setting) === true && store.getCell('posts', postId, flag) === true;
+export function replyWillSyncToX(postId: string): boolean {
+  return replyWillSyncTo('x', postId);
 }
 
 export interface NewPost {
@@ -126,7 +125,7 @@ export function addReply(postId: string, content: string): string | null {
     postId,
     content: text,
     createdAt: new Date().toISOString(),
-    xSync: replyWillSyncToX(postId),
+    xSync: replyWillSyncTo('x', postId),
     substackSync: replyWillSyncTo('substack', postId),
     threadsSync: replyWillSyncTo('threads', postId),
   });
@@ -137,73 +136,42 @@ export function updateProfile(values: Partial<ProfileValues>): void {
   store.setPartialValues(values);
 }
 
+export function sendPlatformCommand(platform: Platform, id: string, command: Exclude<XCommand, ''>): void {
+  store.setCell(PLATFORMS[platform].table, id, 'command', command);
+}
+
 export function sendXCommand(id: string, command: Exclude<XCommand, ''>): void {
-  store.setCell('xposts', id, 'command', command);
+  sendPlatformCommand('x', id, command);
 }
 
 export function sendChannelCommand(channel: Channel, id: string, command: Exclude<XCommand, ''>): void {
-  store.setCell(CHANNELS[channel].table, id, 'command', command);
+  sendPlatformCommand(channel, id, command);
 }
 
-/** The durable outbox carries this explicit request even after closing the app. */
-export function requestPostXSync(id: string): 'requested' | 'already-requested' | 'missing' | 'unsupported' | 'empty' {
+/** A saved post (and its thread) sent to a platform via the durable outbox, using O(1) index lookup. */
+export function requestPostPlatformSync(platform: Platform, id: string): 'requested' | 'already-requested' | 'missing' | 'unsupported' | 'empty' {
   if (!store.hasRow('posts', id)) return 'missing';
-  const post = store.getRow('posts', id);
-  if (post.entryType !== 'thought') return 'unsupported';
-  if (post.xSync || store.hasRow('xposts', id)) return 'already-requested';
-  const parts = Object.entries(store.getTable('replies')).filter(([, row]) => row.postId === id && row.thread === true);
-  if (!post.content.trim()) return 'empty';
-  store.transaction(() => {
-    parts.forEach(([partId]) => store.setCell('replies', partId, 'xSync', true));
-    store.setCell('posts', id, 'xSync', true);
-    sendXCommand(id, 'send');
-  });
-  return 'requested';
-}
-
-/** A saved post (and its thread) sent to one more platform, by the same explicit request as X's. */
-export function requestPostChannelSync(channel: Channel, id: string): 'requested' | 'already-requested' | 'missing' | 'unsupported' | 'empty' {
-  if (!store.hasRow('posts', id)) return 'missing';
-  const { flag, table } = CHANNELS[channel];
+  const { flag, table } = PLATFORMS[platform];
   const post = store.getRow('posts', id);
   if (post.entryType !== 'thought') return 'unsupported';
   if (post[flag] || store.hasRow(table, id)) return 'already-requested';
   if (!post.content.trim()) return 'empty';
-  const parts = Object.entries(store.getTable('replies')).filter(([, row]) => row.postId === id && row.thread === true);
+  const parts = indexes.getSliceRowIds('repliesByPost', id)
+    .filter((partId) => store.getCell('replies', partId, 'thread') === true);
   store.transaction(() => {
-    parts.forEach(([partId]) => store.setCell('replies', partId, flag, true));
+    parts.forEach((partId) => store.setCell('replies', partId, flag, true));
     store.setCell('posts', id, flag, true);
-    sendChannelCommand(channel, id, 'send');
+    sendPlatformCommand(platform, id, 'send');
   });
   return 'requested';
 }
 
-export function labelXTweet(id: string, topic: string): void {
-  if (store.hasRow('xtweets', id)) store.setCell('xlabels', id, 'topic', topic.trim().slice(0, 30));
+export function requestPostXSync(id: string) {
+  return requestPostPlatformSync('x', id);
 }
 
-/** Acknowledge the count we saw, not an unverifiable claim that every reply was answered. */
-export function reviewXReplies(id: string, replies: number): void {
-  if (store.hasRow('xtweets', id)) store.setPartialRow('xlabels', id, { reviewedReplies: Math.max(0, replies), reviewedAt: Date.now() });
-}
-
-export function startXExperiment(dimension: string, a: string, b: string): string | null {
-  const left = a.trim().slice(0, 30);
-  const right = b.trim().slice(0, 30);
-  if (!['topic', 'format', 'hour'].includes(dimension) || !left || !right || left === right) return null;
-  const id = generateId();
-  const now = Date.now();
-  store.transaction(() => {
-    for (const [key, row] of Object.entries(store.getTable('xexperiments'))) {
-      if (!row.endedAt) store.setCell('xexperiments', key, 'endedAt', now);
-    }
-    store.setRow('xexperiments', id, { dimension, a: left, b: right, startedAt: now, endedAt: 0 });
-  });
-  return id;
-}
-
-export function endXExperiment(id: string): void {
-  if (store.hasRow('xexperiments', id)) store.setCell('xexperiments', id, 'endedAt', Date.now());
+export function requestPostChannelSync(channel: Channel, id: string) {
+  return requestPostPlatformSync(channel, id);
 }
 
 // ── 每日目标 ────────────────────────────────────────────────────────────────

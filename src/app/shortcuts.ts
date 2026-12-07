@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { isWideDesktop, returnToDesktopMain, showDesktopPanel, useDesktopPanel, writeOnDesktop } from '@/app/desktopPanel';
+import { getDesktopPanel, isWideDesktop, returnToDesktopMain, showDesktopPanel, writeOnDesktop } from '@/app/desktopPanel';
 import { openComposer } from '@/app/keyboard';
 import { setMainTab, type MainTab } from '@/app/mainTab';
 import { acquireNavigation } from '@/app/nav';
@@ -64,8 +64,6 @@ export function resolveShortcut(event: KeyEventLike): ShortcutAction {
  * 1–4 switch main tabs, N writes, / searches Home, C opens Calendar, , opens Settings, Esc returns right panel.
  */
 export function useDesktopShortcuts(): void {
-  const panel = useDesktopPanel();
-
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -122,7 +120,7 @@ export function useDesktopShortcuts(): void {
           }
           break;
         case 'escape':
-          if (isWideDesktop() && panel.kind === 'post') {
+          if (isWideDesktop() && getDesktopPanel().kind === 'post') {
             showDesktopPanel({ kind: 'compose', params: {}, focus: 0 }, true);
           }
           break;
@@ -131,5 +129,5 @@ export function useDesktopShortcuts(): void {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [panel.kind]);
+  }, []);
 }

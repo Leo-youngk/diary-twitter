@@ -18,9 +18,8 @@ interface ActionSheetProps {
 }
 
 /**
- * Unified iOS-style ActionSheet with Vaul-inspired 1:1 drag-to-dismiss physics,
- * keyboard Escape dismissal, and visibility-based hiding so closed sheets never
- * steal focus or shift scroll position.
+ * Unified iOS-style ActionSheet with lazy portal mounting (0 DOM nodes in
+ * document.body while closed), 1:1 drag-to-dismiss physics, and Escape support.
  */
 export default function ActionSheet({ open, title, actions, onClose }: ActionSheetProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -38,6 +37,8 @@ export default function ActionSheet({ open, title, actions, onClose }: ActionShe
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
+
+  if (!open) return null;
 
   const resetTransforms = () => {
     if (sheetRef.current) {
@@ -91,9 +92,8 @@ export default function ActionSheet({ open, title, actions, onClose }: ActionShe
     <div
       ref={backdropRef}
       role="dialog"
-      aria-modal={open ? 'true' : undefined}
-      aria-hidden={!open}
-      className={cn('overlay fixed inset-0 z-[80] flex items-end justify-center bg-black/40 backdrop-blur-[2px] md:items-center', open && 'open')}
+      aria-modal="true"
+      className="overlay open fixed inset-0 z-[80] flex items-end justify-center bg-black/40 backdrop-blur-[2px] md:items-center"
       onClick={(e) => { e.stopPropagation(); onClose(); }}
     >
       <div

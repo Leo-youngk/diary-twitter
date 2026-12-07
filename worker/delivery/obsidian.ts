@@ -1,5 +1,8 @@
 import type { MergeableStore } from 'tinybase';
-import { getMeta, setMeta, query, execute } from '../d1';
+import {
+  execute, getClockRevision, getMeta, hydrateStore, loadRecordsByKeys,
+  loadRecordsByPrefixes, loadRecordsSince, query, replyIdsForPosts, setMeta,
+} from '../d1';
 
 /**
  * Delivery of 随想 and 日记 to the Obsidian vault endpoint.
@@ -316,3 +319,107 @@ export async function runObsidian(
   // More may remain beyond this run's cap.
   return events.length === MAX_EVENTS_PER_RUN ? Date.now() + 1000 : Infinity;
 }
+
+/**
+ * O(delta) incremental Obsidian delivery: inspects ONLY records changed since
+ * `obsidian_rev` plus any pending retry ids, instead of reading & hashing the
+ * entire 100k-post diary database on every edit.
+ */
+export async function runObsidianIncremental(
+  db: D1Database,
+  env: ObsidianEnv,
+  code: string,
+  now: number,
+): Promise<number> {
+  if (!obsidianConfigured(env)) return Infinity;
+  const retryAt = Number(await getMeta(db, 'obsidian_next_at') ?? 0);
+  if (retryAt > now) return retryAt;
+
+  const lastRevStr = await getMeta(db, 'obsidian_rev');
+  const clockRev = await getClockRevision(db);
+  if (lastRevStr === null) {
+    // One-time full reconciliation on first run after upgrade.
+    const records = await loadRecordsByPrefixes(db, ['r:posts:', 'r:replies:']);
+    const { store } = hydrateStore(records);
+    const next = await runObsidian(db, store, env, code, now);
+    if (!Number.isFinite(next)) await setMeta(db, 'obsidian_rev', String(clockRev));
+    return next;
+  }
+
+  const lastRev = Number(lastRevStr);
+  const backlogRaw = await getMeta(db, 'obsidian_pending_ids');
+  const affectedPosts = new Set<string>(backlogRaw ? (JSON.parse(backlogRaw) as string[]) : []);
+  const changed = await loadRecordsSince(db, lastRev, 200);
+  const reachedRev = changed.at(-1)?.revision ?? lastRev;
+  const hasMoreChanges = changed.length === 200;
+
+  const changedReplyIds: string[] = [];
+  for (const rec of changed) {
+    const [, table, id] = rec.key.split(':');
+    if (table === 'posts' && id) affectedPosts.add(id);
+    if (table === 'replies' && id) {
+      changedReplyIds.push(id);
+      try {
+        const c = JSON.parse(rec.data) as [[Record<string, [Record<string, [Record<string, [unknown]>]>]>]];
+        const postId = c?.[0]?.[0]?.replies?.[0]?.[id]?.[0]?.postId?.[0];
+        if (typeof postId === 'string' && postId) affectedPosts.add(postId);
+      } catch { /* deleted reply: check reply_post index below */ }
+    }
+  }
+  if (changedReplyIds.length > 0) {
+    for (let i = 0; i < changedReplyIds.length; i += 50) {
+      const chunk = changedReplyIds.slice(i, i + 50);
+      const rows = await query<{ post_id: string }>(db, `SELECT post_id FROM diary3_reply_post WHERE reply_id IN (${chunk.map(() => '?').join(',')})`, ...chunk);
+      for (const r of rows) if (r.post_id) affectedPosts.add(r.post_id);
+    }
+  }
+
+  if (affectedPosts.size === 0) {
+    if (reachedRev > lastRev) await setMeta(db, 'obsidian_rev', String(reachedRev));
+    return hasMoreChanges ? Date.now() + 250 : Infinity;
+  }
+
+  const postIdList = [...affectedPosts];
+  const replyIds = await replyIdsForPosts(db, postIdList, false);
+  const recordKeys = [...postIdList.map((id) => `r:posts:${id}`), ...replyIds.map((id) => `r:replies:${id}`)];
+  const { store } = hydrateStore(await loadRecordsByKeys(db, recordKeys));
+
+  const ledger: LedgerRow[] = [];
+  for (let i = 0; i < postIdList.length; i += 50) {
+    const chunk = postIdList.slice(i, i + 50);
+    const rows = await query<LedgerRow>(db, `SELECT id, entity, created_at, version FROM diary3_obsidian WHERE id IN (${chunk.map(() => '?').join(',')})`, ...chunk);
+    ledger.push(...rows);
+  }
+
+  const snapshotUpdatedAt = new Date(now).toISOString();
+  const events = (await diffEvents(ledger, await currentVersions(postsFromStore(store)), snapshotUpdatedAt))
+    .slice(0, MAX_EVENTS_PER_RUN);
+
+  if (events.length === 0) {
+    await setMeta(db, 'obsidian_pending_ids', '');
+    if (reachedRev > lastRev) await setMeta(db, 'obsidian_rev', String(reachedRev));
+    return hasMoreChanges ? Date.now() + 250 : Infinity;
+  }
+
+  // Persist pending ids before external call so a failed batch retries only affected posts.
+  await setMeta(db, 'obsidian_pending_ids', JSON.stringify(postIdList));
+  for (let i = 0; i < events.length; i += MAX_BATCH_SIZE) {
+    const chunk = events.slice(i, i + MAX_BATCH_SIZE);
+    const status = await sendBatch(env, { source: 'twitter-pwa', syncId: code, snapshotUpdatedAt, events: chunk });
+    if (status < 200 || status >= 300) {
+      const attempts = Number(await getMeta(db, 'obsidian_attempts') ?? 0) + 1;
+      const next = Date.now() + Math.min(MAX_RETRY_DELAY_MS, RETRY_BASE_MS * 2 ** Math.min(attempts, 9));
+      await setMeta(db, 'obsidian_attempts', String(attempts));
+      await setMeta(db, 'obsidian_next_at', String(next));
+      console.warn('[obsidian] delivery failed', { status, attempts, count: chunk.length });
+      return next;
+    }
+    await applyDelivered(db, chunk);
+  }
+  await setMeta(db, 'obsidian_attempts', '0');
+  await setMeta(db, 'obsidian_next_at', '0');
+  await setMeta(db, 'obsidian_pending_ids', '');
+  if (reachedRev > lastRev) await setMeta(db, 'obsidian_rev', String(reachedRev));
+  return hasMoreChanges || events.length === MAX_EVENTS_PER_RUN ? Date.now() + 250 : Infinity;
+}
+

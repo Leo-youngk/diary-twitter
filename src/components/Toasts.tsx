@@ -17,13 +17,14 @@ export default function Toasts() {
       viewport?.removeEventListener('scroll', update);
     };
   }, []);
+  if (toasts.length === 0) return null;
+  const bottom = keyboardInset > 0 ? `${keyboardInset + 24}px` : 'calc(env(safe-area-inset-bottom) + 96px)';
   return createPortal(
     <div
       role="status"
       aria-live="polite"
       className="pointer-events-none fixed inset-x-0 z-[10000] flex flex-col items-center gap-2 px-4"
-      // Above the bottom nav pill and the docked reply bar, clear of screen titles.
-      style={{ bottom: `calc(env(safe-area-inset-bottom) + ${keyboardInset + 96}px)` }}
+      style={{ bottom }}
     >
       {toasts.map((toast) => (
         <div

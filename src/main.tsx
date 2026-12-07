@@ -6,6 +6,7 @@ import { initPreferences } from './app/preferences';
 import { registerServiceWorker } from './app/swUpdate';
 import { installTouchGuard } from './app/touchGuard';
 import { announceDeliveries } from './app/xNotify';
+import { getToken } from './data/auth';
 import { flushUploads } from './data/blobs';
 import { startConnection, whenSynced } from './data/connection';
 import { adoptLegacyLocalData } from './data/legacyLocal';
@@ -17,8 +18,9 @@ registerServiceWorker();
 
 const root = createRoot(document.getElementById('root')!);
 
-// The local copy loads in a few milliseconds and works offline; render once
-// it is in, then let the network catch up in the background.
+// Signed-out devices render LockScreen immediately with 0ms IndexedDB wait.
+if (!getToken()) root.render(<App />);
+
 void loadLocal()
   .catch((error) => console.error('[boot] local data failed to load', error))
   .finally(() => {

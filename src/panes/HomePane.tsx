@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { setProfileOpen } from '@/app/profilePanel';
 import { useNav } from '@/app/nav';
 import { useMainTab } from '@/app/mainTab';
@@ -13,10 +13,9 @@ import Timeline from '@/components/Timeline';
 import PostRow from '@/components/PostRow';
 import ReplyListItem from '@/components/ReplyListItem';
 import { useAwaitingFirstSync, useConnectionState } from '@/data/connection';
-import { useFeedIds, useProfile } from '@/data/hooks';
+import { useFeedIds, useProfileIdentity } from '@/data/hooks';
 import { store } from '@/data/store';
 import { filterFeedKeys, type FeedFacet, type FeedRecordLookup } from '@/lib/feedFilter';
-import { parseImages } from '@/lib/schema';
 import { cn } from '@/lib/utils';
 
 const FACETS: Array<{ key: FeedFacet; label: string }> = [
@@ -28,30 +27,39 @@ const FACETS: Array<{ key: FeedFacet; label: string }> = [
 
 const FEED_LOOKUP: FeedRecordLookup = {
   getPost(id) {
-    const row = store.getRow('posts', id);
-    if (!row.createdAt) return null;
+    if (!store.getCell('posts', id, 'createdAt')) return null;
     return {
-      content: String(row.content ?? ''),
-      title: String(row.title ?? ''),
-      category: String(row.category ?? ''),
-      imagesCount: parseImages(String(row.images ?? '[]')).length,
-      isLiked: Boolean(row.isLiked),
-      isPublic: Boolean(row.xSync || row.substackSync || row.threadsSync),
+      get content() { return String(store.getCell('posts', id, 'content') ?? ''); },
+      get title() { return String(store.getCell('posts', id, 'title') ?? ''); },
+      get category() { return String(store.getCell('posts', id, 'category') ?? ''); },
+      get imagesCount() {
+        const raw = store.getCell('posts', id, 'images');
+        return typeof raw === 'string' && raw.length > 2 && raw !== '[]' ? 1 : 0;
+      },
+      get isLiked() { return store.getCell('posts', id, 'isLiked') === true; },
+      get isPublic() {
+        return store.getCell('posts', id, 'xSync') === true
+          || store.getCell('posts', id, 'substackSync') === true
+          || store.getCell('posts', id, 'threadsSync') === true;
+      },
     };
   },
   getReply(id) {
-    const row = store.getRow('replies', id);
-    if (!row.createdAt) return null;
+    if (!store.getCell('replies', id, 'createdAt')) return null;
     return {
-      content: String(row.content ?? ''),
-      postId: String(row.postId ?? ''),
-      isPublic: Boolean(row.xSync),
+      get content() { return String(store.getCell('replies', id, 'content') ?? ''); },
+      get postId() { return String(store.getCell('replies', id, 'postId') ?? ''); },
+      get isPublic() {
+        return store.getCell('replies', id, 'xSync') === true
+          || store.getCell('replies', id, 'substackSync') === true
+          || store.getCell('replies', id, 'threadsSync') === true;
+      },
     };
   },
 };
 
 function ProfileButton() {
-  const profile = useProfile();
+  const profile = useProfileIdentity();
   return (
     <button type="button" onClick={() => setProfileOpen(true)} className="pressable rounded-full md:hidden" aria-label="我的">
       <Avatar src={profile.avatar} name={profile.displayName} size={30} />
@@ -97,12 +105,13 @@ export default function HomePane() {
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
   const [facet, setFacet] = useState<FeedFacet>('all');
 
-  const filtering = query.trim().length > 0 || facet !== 'all';
+  const filtering = deferredQuery.trim().length > 0 || facet !== 'all';
   const filteredIds = useMemo(
-    () => (filtering ? filterFeedKeys(ids, query, facet, FEED_LOOKUP) : ids),
-    [ids, query, facet, filtering],
+    () => (filtering ? filterFeedKeys(ids, deferredQuery, facet, FEED_LOOKUP) : ids),
+    [ids, deferredQuery, facet, filtering],
   );
 
   // Allow desktop `/` shortcut to reveal & focus timeline search immediately.

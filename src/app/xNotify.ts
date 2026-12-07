@@ -14,11 +14,13 @@ function announce(table: typeof PLATFORMS[number][0], name: string): () => void 
     const row = store.getRow(table, rowId);
     const previous = states.get(rowId);
     states.set(rowId, row.state);
-    if (row.state === previous || (row.state !== 'sent' && row.state !== 'failed')) return;
+    if (row.state === previous || (row.state !== 'sent' && row.state !== 'failed' && row.state !== 'unknown')) return;
     if (!row.at || Date.now() - row.at > FRESH_MS) return;
     // Parts of an X thread share their post's outcome, which is announced once.
     if (row.kind === 'reply' && store.getCell('replies', rowId, 'thread') === true) return;
-    if (row.state === 'failed') {
+    if (row.state === 'unknown') {
+      toast(`${name} 发布结果未知：${row.error || `请先到 ${name} 确认`}`, 'error');
+    } else if (row.state === 'failed') {
       toast(`${row.kind === 'reply' ? `追加同步到 ${name} 失败` : `${name} 同步失败`}：${row.error || '请查看帖子下的同步状态'}`, 'error');
     } else {
       const link = String(row.link ?? '');

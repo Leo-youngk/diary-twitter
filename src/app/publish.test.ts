@@ -4,7 +4,8 @@ import { TABLES_SCHEMA, VALUES_SCHEMA } from '@/lib/schema';
 
 vi.mock('@/data/store', () => {
   const store = createMergeableStore().setSchema(TABLES_SCHEMA, VALUES_SCHEMA);
-  return { store, indexes: createIndexes(store) };
+  const indexes = createIndexes(store).setIndexDefinition('repliesByPost', 'replies', 'postId', 'createdAt');
+  return { store, indexes };
 });
 vi.mock('./publications', () => ({ trackPublication: vi.fn() }));
 vi.mock('@/data/actions', async (importOriginal) => {

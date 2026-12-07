@@ -14,21 +14,26 @@ cleanupOutdatedCaches();
 // once, online or not. The data comes from IndexedDB, not the network.
 registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { denylist: [/^\/api\//] }));
 
-// Images are content-addressed and never change. The page writes new ones
-// into this same cache before they are uploaded.
+// Images are content-addressed and immutable, backed up in Cloudflare KV once uploaded.
+// Cap entries & purge on quota error so 10 years of photos never starve IndexedDB on iOS.
 registerRoute(
   ({ url }) => url.origin === self.location.origin && url.pathname.startsWith('/api/blob/'),
-  new CacheFirst({ cacheName: 'diary-blobs' }),
+  new CacheFirst({
+    cacheName: 'diary-blobs',
+    plugins: [new ExpirationPlugin({ maxEntries: 500, purgeOnQuotaError: true })],
+  }),
 );
 
-// Optional web fonts, fetched only when chosen in 设置.
+// Optional web fonts, bounded with quota-error purge.
 registerRoute(
   ({ request }) => request.destination === 'font',
-  new CacheFirst({ cacheName: 'diary-fonts', plugins: [new ExpirationPlugin({ maxEntries: 600 })] }),
+  new CacheFirst({
+    cacheName: 'diary-fonts',
+    plugins: [new ExpirationPlugin({ maxEntries: 100, purgeOnQuotaError: true })],
+  }),
 );
 
 self.addEventListener('message', (event) => {
-  // 'skip-waiting' is what the pre-rebuild page sends; SKIP_WAITING is workbox-window's.
   const data: unknown = event.data;
   if (data === 'skip-waiting' || (typeof data === 'object' && data !== null && (data as { type?: string }).type === 'SKIP_WAITING')) {
     void self.skipWaiting();
@@ -36,7 +41,6 @@ self.addEventListener('message', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  // Drop the caches of the pre-rebuild service worker (diary-v16-shell, ...).
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(keys.filter((key) => /^diary-v\d+-/.test(key)).map((key) => caches.delete(key))))

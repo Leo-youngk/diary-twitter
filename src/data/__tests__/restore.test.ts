@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../store', async () => {
   const { createMergeableStore } = await import('tinybase');
   const { TABLES_SCHEMA, VALUES_SCHEMA } = await import('@/lib/schema');
-  return { store: createMergeableStore().setSchema(TABLES_SCHEMA, VALUES_SCHEMA) };
+  return { store: createMergeableStore().setSchema(TABLES_SCHEMA, VALUES_SCHEMA), saveLocal: async () => {} };
 });
 vi.mock('../blobs', () => ({}));
 

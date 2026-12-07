@@ -1,9 +1,9 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import type { DayProgress } from '@/lib/goals';
-import { CHANNELS } from '@/lib/channels';
+import { CHANNELS, PLATFORMS } from '@/lib/channels';
 import {
-  parseImages, tweetIdOfLink, type Channel, type ChannelMetricsRow, type ChannelPostRow, type PostRow, type ProfileValues, type XAccountRow,
-  type XFollowersRow, type XPostRow, type XTweetRow, type XMetricRow, type XLabelRow, type XExperimentRow,
+  parseImages, tweetIdOfLink, type Channel, type ChannelMetricsRow, type ChannelPostRow, type Platform,
+  type PostRow, type ProfileValues, type XAccountRow, type XFollowersRow, type XMetricRow, type XPostRow, type XTweetRow,
 } from '@/lib/schema';
 import { toLocalDateKey } from '@/lib/utils';
 import { indexes, store, ui } from './store';
@@ -31,7 +31,6 @@ export interface Goal {
 }
 
 type LoosePostRow = { [K in keyof PostRow]?: K extends 'entryType' ? string : PostRow[K] };
-
 const ENTRY_TYPES = new Set(['thought', 'diary', 'article']);
 
 export function toPost(id: string, row: LoosePostRow): Post | null {
@@ -57,10 +56,7 @@ export function usePost(id: string): Post | null {
   return useMemo(() => toPost(id, row), [id, row]);
 }
 
-/**
- * Post ids, newest first. Re-renders only when the list itself changes — an
- * edit or a bookmark re-renders that one card, not the list.
- */
+/** Post ids, newest first. */
 export function usePostIds(): string[] {
   return ui.useSortedRowIds('posts', 'createdAt', true, 0, undefined, store);
 }
@@ -70,37 +66,64 @@ export function useLikedPostIds(): string[] {
   return ui.useSliceRowIds('likedPosts', 'liked', indexes);
 }
 
-/** All posts, newest first, for screens that aggregate (calendar, analysis). */
+/** All posts, newest first, for screens that aggregate (calendar, stats). */
 export function usePosts(): Post[] {
   const table = ui.useTable('posts', store);
-  return useMemo(
-    () => Object.entries(table)
-      .map(([id, row]) => toPost(id, row))
-      .filter((post): post is Post => post !== null)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [table],
-  );
+  return useMemo(() => {
+    const out: Post[] = [];
+    for (const [id, row] of Object.entries(table)) {
+      const post = toPost(id, row);
+      if (post) out.push(post);
+    }
+    return out.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  }, [table]);
 }
 
 /**
- * The home timeline, newest first, as on X: posts ('p:<id>') and each 追加
- * on its own ('r:<id>'), quoting its post. Parts of a post's thread stay with the post.
+ * O(N) linear merge of two already-sorted newest-first slices (`postIds` + `quoteReplies`),
+ * avoiding O(N log N) `localeCompare` sorting and temporary object allocation.
  */
 export function useFeedIds(): string[] {
   const postIds = usePostIds();
   const replyIds = ui.useSliceRowIds('quoteReplies', 'quote', indexes);
-  // createdAt is set once, so the ids alone say when the order can change.
-  return useMemo(() => [
-    ...postIds.map((id) => ({ key: `p:${id}`, at: String(store.getCell('posts', id, 'createdAt') ?? '') })),
-    ...replyIds.map((id) => ({ key: `r:${id}`, at: String(store.getCell('replies', id, 'createdAt') ?? '') })),
-  ].filter(({ at }) => at).sort((a, b) => b.at.localeCompare(a.at)).map(({ key }) => key), [postIds, replyIds]);
+  return useMemo(() => {
+    const out: string[] = [];
+    let i = 0;
+    let j = 0;
+    const pLen = postIds.length;
+    const rLen = replyIds.length;
+    let pAt = i < pLen ? String(store.getCell('posts', postIds[i], 'createdAt') ?? '') : '';
+    let rAt = j < rLen ? String(store.getCell('replies', replyIds[j], 'createdAt') ?? '') : '';
+    while (i < pLen && j < rLen) {
+      if (!pAt) { i++; pAt = i < pLen ? String(store.getCell('posts', postIds[i], 'createdAt') ?? '') : ''; continue; }
+      if (!rAt) { j++; rAt = j < rLen ? String(store.getCell('replies', replyIds[j], 'createdAt') ?? '') : ''; continue; }
+      if (pAt >= rAt) {
+        out.push(`p:${postIds[i++]}`);
+        pAt = i < pLen ? String(store.getCell('posts', postIds[i], 'createdAt') ?? '') : '';
+      } else {
+        out.push(`r:${replyIds[j++]}`);
+        rAt = j < rLen ? String(store.getCell('replies', replyIds[j], 'createdAt') ?? '') : '';
+      }
+    }
+    while (i < pLen) {
+      if (pAt) out.push(`p:${postIds[i]}`);
+      i++;
+      pAt = i < pLen ? String(store.getCell('posts', postIds[i], 'createdAt') ?? '') : '';
+    }
+    while (j < rLen) {
+      if (rAt) out.push(`r:${replyIds[j]}`);
+      j++;
+      rAt = j < rLen ? String(store.getCell('replies', replyIds[j], 'createdAt') ?? '') : '';
+    }
+    return out;
+  }, [postIds, replyIds]);
 }
 
 export function useReplyIds(postId: string): string[] {
   return ui.useSliceRowIds('repliesByPost', postId, indexes);
 }
 
-/** The parts written with a post (its +), oldest first. The flag is set once, at creation. */
+/** The parts written with a post (its +), oldest first. */
 export function useThreadIds(postId: string): string[] {
   const ids = useReplyIds(postId);
   return useMemo(() => ids.filter((id) => store.getCell('replies', id, 'thread') === true), [ids]);
@@ -116,6 +139,14 @@ export function useReply(id: string): Reply | null {
   return useMemo(() => (row.createdAt
     ? { id, postId: row.postId ?? '', content: row.content ?? '', createdAt: row.createdAt, xSync: row.xSync ?? false, thread: row.thread ?? false }
     : null), [id, row]);
+}
+
+/** Narrow identity hook for feed cards so toggling sync preferences never re-renders the timeline. */
+export function useProfileIdentity(): { displayName: string; username: string; avatar: string } {
+  const displayName = ui.useValue('displayName', store) ?? '我的日记本';
+  const username = ui.useValue('username', store) ?? 'myjournal';
+  const avatar = ui.useValue('avatar', store) ?? '';
+  return useMemo(() => ({ displayName, username, avatar }), [displayName, username, avatar]);
 }
 
 export function useProfile(): ProfileValues {
@@ -134,38 +165,22 @@ export function useProfile(): ProfileValues {
   }), [values]);
 }
 
-export function useXSyncEnabled(): boolean {
-  return ui.useValue('xSyncEnabled', store) ?? true;
+export function usePlatformEnabled(platform: Platform): boolean {
+  const value = ui.useValue(PLATFORMS[platform].setting, store);
+  return value ?? (platform === 'x');
 }
+export function useXSyncEnabled(): boolean { return usePlatformEnabled('x'); }
+export function useChannelEnabled(channel: Channel): boolean { return usePlatformEnabled(channel); }
 
-/** The default of a platform's switch on the compose screen. */
-export function useChannelEnabled(channel: Channel): boolean {
-  return ui.useValue(CHANNELS[channel].setting, store) ?? false;
-}
-
-export function useXPost(id: string): XPostRow | null {
-  const row = ui.useRow('xposts', id, store);
+export function usePlatformPost(platform: Platform, id: string): XPostRow | null {
+  const row = ui.useRow(PLATFORMS[platform].table, id, store);
   return row.state ? (row as XPostRow) : null;
 }
-
-export function useXPosts(): Record<string, XPostRow> {
-  return ui.useTable('xposts', store) as Record<string, XPostRow>;
-}
-
-/** A post's delivery to Substack or Threads, once the server has it. */
-export function useChannelPost(channel: Channel, id: string): ChannelPostRow | null {
-  const row = ui.useRow(CHANNELS[channel].table, id, store);
-  return row.state ? (row as ChannelPostRow) : null;
-}
-
-export function useChannelPosts(channel: Channel): Record<string, ChannelPostRow> {
-  return ui.useTable(CHANNELS[channel].table, store) as Record<string, ChannelPostRow>;
-}
-
-/** Buffer's numbers for what was published to a platform, by post or 追加 id. */
-export function useChannelMetrics(channel: Channel): Record<string, ChannelMetricsRow> {
-  return ui.useTable(CHANNELS[channel].metrics, store) as Record<string, ChannelMetricsRow>;
-}
+export function useXPost(id: string): XPostRow | null { return usePlatformPost('x', id); }
+export function useXPosts(): Record<string, XPostRow> { return ui.useTable('xposts', store) as Record<string, XPostRow>; }
+export function useChannelPost(channel: Channel, id: string): ChannelPostRow | null { return usePlatformPost(channel, id); }
+export function useChannelPosts(channel: Channel): Record<string, ChannelPostRow> { return ui.useTable(CHANNELS[channel].table, store) as Record<string, ChannelPostRow>; }
+export function useChannelMetrics(channel: Channel): Record<string, ChannelMetricsRow> { return ui.useTable(CHANNELS[channel].metrics, store) as Record<string, ChannelMetricsRow>; }
 
 /** X's numbers for a sent post or reply (from its link), once they have been read. */
 export function useTweetStats(link: string | undefined): XTweetRow | null {
@@ -173,31 +188,13 @@ export function useTweetStats(link: string | undefined): XTweetRow | null {
   return row.measuredAt ? (row as XTweetRow) : null;
 }
 
-export function useXTweets(): Record<string, XTweetRow> {
-  return ui.useTable('xtweets', store) as Record<string, XTweetRow>;
-}
-
+export function useXTweets(): Record<string, XTweetRow> { return ui.useTable('xtweets', store) as Record<string, XTweetRow>; }
 export function useXAccount(): XAccountRow | null {
   const row = ui.useRow('xaccount', 'me', store);
   return row.handle || row.error ? (row as XAccountRow) : null;
 }
-
-/** Timestamped follower observations, including the legacy daily rows. */
-export function useXFollowers(): Record<string, XFollowersRow> {
-  return ui.useTable('xfollowers', store) as Record<string, XFollowersRow>;
-}
-
-export function useXMetrics(): Record<string, XMetricRow> {
-  return ui.useTable('xmetrics', store) as Record<string, XMetricRow>;
-}
-
-export function useXLabels(): Record<string, XLabelRow> {
-  return ui.useTable('xlabels', store) as Record<string, XLabelRow>;
-}
-
-export function useXExperiments(): Record<string, XExperimentRow> {
-  return ui.useTable('xexperiments', store) as Record<string, XExperimentRow>;
-}
+export function useXFollowers(): Record<string, XFollowersRow> { return ui.useTable('xfollowers', store) as Record<string, XFollowersRow>; }
+export function useXMetrics(): Record<string, XMetricRow> { return ui.useTable('xmetrics', store) as Record<string, XMetricRow>; }
 
 export interface Device {
   id: string;
@@ -206,7 +203,6 @@ export interface Device {
   seenAt: number;
 }
 
-/** Devices that have connected, most recently seen first. */
 export function useDevices(): Device[] {
   const table = ui.useTable('devices', store);
   return useMemo(() => Object.entries(table)
@@ -216,7 +212,6 @@ export function useDevices(): Device[] {
 
 // ── 每日目标 ────────────────────────────────────────────────────────────────
 
-/** One day's goals, in the order they were written. */
 export function useGoalIds(day: string): string[] {
   return ui.useSliceRowIds('goalsByDay', day, indexes);
 }
@@ -228,7 +223,6 @@ export function useGoal(id: string): Goal | null {
     : null), [id, row]);
 }
 
-/** Goals counted per day. */
 export function useGoalProgress(): Map<string, DayProgress> {
   const table = ui.useTable('goals', store);
   return useMemo(() => {
@@ -245,8 +239,7 @@ export function useGoalProgress(): Map<string, DayProgress> {
 }
 
 // A shared minute tick, so relative times ("3分钟前") stay current without
-// every card running its own timer. Timers stop while iOS has the app
-// suspended, so coming back to the foreground ticks at once.
+// every card running its own timer.
 let minute = Math.floor(Date.now() / 60_000);
 const minuteListeners = new Set<() => void>();
 function tick(): void {
@@ -261,9 +254,20 @@ function subscribeMinute(listener: () => void): () => void {
   minuteListeners.add(listener);
   return () => minuteListeners.delete(listener);
 }
+const noopSubscribe = () => () => {};
 
-export function useMinute(): number {
-  return useSyncExternalStore(subscribeMinute, () => minute);
+const DAY_MS = 24 * 3600_000;
+
+/** Subscribe to minute ticks only when `active` is true (older posts skip ticking completely). */
+export function useMinute(active = true): number {
+  return useSyncExternalStore(active ? subscribeMinute : noopSubscribe, () => minute);
+}
+
+/** Pure React 19 hook: ticks every minute only while `date` is under 24h old. */
+export function useRecentMinute(date: string): number {
+  const ts = Date.parse(date);
+  const needsTick = Number.isFinite(ts) && minute * 60_000 - ts < DAY_MS;
+  return useSyncExternalStore(needsTick ? subscribeMinute : noopSubscribe, () => minute);
 }
 
 /** Today's local date key; re-renders only when the day changes. */

@@ -1,6 +1,5 @@
-import { useSyncExternalStore } from 'react';
+import { createStore } from './storeFactory';
 
-/** Which pane of the main screen is showing; kept across reloads within a session. */
 export type MainTab = 'home' | 'goals' | 'analysis' | 'stats';
 
 const KEY = 'diary-main-tab';
@@ -15,24 +14,21 @@ function initial(): MainTab {
   }
 }
 
-let tab: MainTab = initial();
-const listeners = new Set<() => void>();
+const initialTab = initial();
+const tabStore = createStore<MainTab>(initialTab);
+const visitedStore = createStore<readonly MainTab[]>([initialTab]);
 
 export function setMainTab(next: MainTab): void {
-  if (next === tab) return;
-  tab = next;
+  if (next === tabStore.get()) return;
   try { sessionStorage.setItem(KEY, next); } catch { /* per session only */ }
-  listeners.forEach((listener) => listener());
+  const visited = visitedStore.get();
+  if (!visited.includes(next)) visitedStore.set([...visited, next]);
+  tabStore.set(next);
 }
 
-/** Tapping the tab that is already showing scrolls it back to the top, as on X. */
 export function scrollPaneToTop(target: MainTab): void {
   document.querySelector(`[data-pane="${target}"] [data-scroll-root]`)?.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-export function useMainTab(): MainTab {
-  return useSyncExternalStore(
-    (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
-    () => tab,
-  );
-}
+export const useMainTab = tabStore.useValue;
+export const useVisitedTabs = visitedStore.useValue;

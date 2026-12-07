@@ -18,8 +18,7 @@ crons = ["* * * * *"]
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
 
-# The app's one data space: it holds the synced store, relays changes
-# between devices, and delivers to X / Obsidian from its alarm.
+# Read-only legacy DO archive kept for migration compatibility; active data lives in D1 (DIARY).
 [[durable_objects.bindings]]
 name = "SPACES"
 class_name = "DiarySpace"

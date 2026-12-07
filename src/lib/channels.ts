@@ -1,13 +1,19 @@
-import type { Channel } from './schema';
+import type { Channel, Platform } from './schema';
 
 /**
- * The platforms other than X, each published through Buffer on its own: its
- * own switch, per-post flag, delivery table and numbers. X keeps its own code.
+ * Single source of truth for every publishing platform (X, Substack, Threads):
+ * its switch, per-post flag, delivery table, and display copy.
  */
-export const CHANNELS = {
+export const PLATFORMS = {
+  x: {
+    name: 'X',
+    item: '推文',
+    flag: 'xSync',
+    setting: 'xSyncEnabled',
+    table: 'xposts',
+  },
   substack: {
     name: 'Substack',
-    /** What one publication is called there. */
     item: 'Note',
     flag: 'substackSync',
     setting: 'substackSyncEnabled',
@@ -24,4 +30,11 @@ export const CHANNELS = {
   },
 } as const;
 
-export const CHANNEL_IDS = Object.keys(CHANNELS) as Channel[];
+export const PLATFORM_IDS: readonly Platform[] = ['x', 'substack', 'threads'];
+
+export const CHANNELS = {
+  substack: PLATFORMS.substack,
+  threads: PLATFORMS.threads,
+} as const;
+
+export const CHANNEL_IDS: readonly Channel[] = ['substack', 'threads'];

@@ -3,11 +3,13 @@ import { createMergeableStore } from 'tinybase';
 import { TABLES_SCHEMA, VALUES_SCHEMA, ROW_ID_PATTERN } from '../src/lib/schema';
 import { recordContent, splitContent, encodeJson, type SyncRecord } from '../src/lib/sync';
 import type { Env } from './env';
-import { databasePaused, ensureSchema, execute, pull, saveRecord, saveRecords } from './d1';
+import { databasePaused, ensureSchema, execute, pull, saveRecord, saveRecords, setMeta } from './d1';
 import { migrateLegacy } from './migrate';
 import { concernedJobs, nextDeliveryAt, runJob, runJobs } from './jobs';
-import type { LoginOutcome } from './login';
-import { d1Login } from './d1-login';
+import { d1Login, type LoginOutcome } from './d1-login';
+
+const SERVER_ONLY_TABLES = new Set(['xtweets', 'xaccount', 'xfollowers', 'xmetrics', 'substackmetrics', 'threadsmetrics', 'devices']);
+const COMMAND_TABLES = new Set(['xposts', 'substackposts', 'threadsposts']);
 
 /** All diary data lives in D1. DO storage holds only a delivery wake-up alarm. */
 export class D1Diary extends DurableObject<Env> {
@@ -25,6 +27,7 @@ export class D1Diary extends DurableObject<Env> {
     this.scheduling = next.catch(() => undefined);
     return next;
   }
+
   private async ensureReady(): Promise<void> {
     if (await databasePaused(this.env.DB)) throw new Error('日记数据库正在迁移，本机内容将在迁移后同步');
     await (this.ready ??= migrateLegacy(this.env).then(() => ensureSchema(this.env.DB)).catch(error => { this.ready = undefined; throw error; }));
@@ -38,28 +41,32 @@ export class D1Diary extends DurableObject<Env> {
     for (let record of records) {
       const [kind, table, id] = record.key.split(':');
       if ((kind === 'r' && (!Object.hasOwn(TABLES_SCHEMA, table) || !id || !ROW_ID_PATTERN.test(id)))
-        || (kind === 'v' && !Object.hasOwn(VALUES_SCHEMA, table)) || !['r','v'].includes(kind)) throw new Error('Invalid sync record');
+        || (kind === 'v' && !Object.hasOwn(VALUES_SCHEMA, table)) || (kind !== 'r' && kind !== 'v')) {
+        throw new Error('Invalid sync record');
+      }
       if (record.data.length > 1_000_000) throw new Error('Sync record too large');
       const parsed = createMergeableStore().applyMergeableChanges(recordContent(record));
       const fragments = splitContent(parsed.getMergeableContent());
       if (fragments.length !== 1 || fragments[0].key !== record.key) throw new Error('Invalid sync content');
       // Delivery state is server-owned. Devices may only submit commands.
-      if (kind === 'r' && ['xtweets','xaccount','xfollowers','xmetrics','substackmetrics','threadsmetrics','devices'].includes(table)) continue;
-      if (kind === 'r' && ['xposts', 'substackposts', 'threadsposts'].includes(table)) {
-        const cells = recordContent(record)[0][0][table][0][id][0];
-        for (const cell of Object.keys(cells)) if (cell !== 'command') delete cells[cell];
+      if (kind === 'r' && SERVER_ONLY_TABLES.has(table)) continue;
+      if (kind === 'r' && COMMAND_TABLES.has(table)) {
         const content = recordContent(record);
-        content[0][0][table][0][id][0] = cells;
+        const cells = content[0][0][table][0][id][0];
+        for (const cell of Object.keys(cells)) if (cell !== 'command') delete cells[cell];
+        if (Object.keys(cells).length === 0) continue;
         record = { key: record.key, data: encodeJson(content) };
       }
       accepted.push(record);
       if (kind === 'r') for (const job of concernedJobs(record, table, id)) dirty.add(job);
     }
-    await saveRecords(this.env.DB, accepted, [...dirty]);
+    if (accepted.length > 0) {
+      await saveRecords(this.env.DB, accepted, [...dirty]);
+    }
     // Persist the wake-up before acknowledging the upload. Delivery no longer
     // depends on a phone staying open or the next minute's Cron invocation.
     if (dirty.size) await this.scheduleDeliveries();
-    // Device presence changes once per build/day, not every polling request.
+    // Device presence changes on cold sign-in/cursor reset, not every poll.
     if (cursor === 0) {
       const store = createMergeableStore().setRow('devices', device.id, { name: device.name, build: device.build, seenAt: Date.now() });
       for (const record of splitContent(store.getMergeableContent())) await saveRecord(this.env.DB, record);
@@ -69,24 +76,25 @@ export class D1Diary extends DurableObject<Env> {
 
   async tasks(): Promise<void> {
     if (await databasePaused(this.env.DB)) return;
-    await this.ensureReady();
+    await (this.ready ??= migrateLegacy(this.env).then(() => ensureSchema(this.env.DB)).catch(error => { this.ready = undefined; throw error; }));
     try { await runJobs(this.env); } finally { await this.scheduleDeliveries(); }
   }
 
   async alarm(): Promise<void> {
     if (await databasePaused(this.env.DB)) return;
-    await this.ensureReady();
+    await (this.ready ??= migrateLegacy(this.env).then(() => ensureSchema(this.env.DB)).catch(error => { this.ready = undefined; throw error; }));
     // Keep statistics and backups on Cron; a slow collection cannot delay a post.
     try { await runJobs(this.env, true); } finally { await this.scheduleDeliveries(); }
   }
 
-  /** Look at X now rather than at the next minute; at most once every 20 seconds. */
+  /** Look at X now rather than waiting for the next Cron tick; at most once every 20 seconds. */
   async checkX(): Promise<void> {
     if (await databasePaused(this.env.DB)) return;
-    await this.ensureReady();
-    // A run sets its next look a minute ahead, so a due time over 40s away means one ran under 20s ago.
-    // Failing or unconfigured stats keep their longer wait.
-    await execute(this.env.DB, `UPDATE diary3_jobs SET next_at=0 WHERE name='xstats' AND next_at>0 AND next_at<=?`, Date.now() + 40_000);
+    await (this.ready ??= migrateLegacy(this.env).then(() => ensureSchema(this.env.DB)).catch(error => { this.ready = undefined; throw error; }));
+    const now = Date.now();
+    await setMeta(this.env.DB, 'x_user_active_at', String(now));
+    // Wake xstats if it has not checked within the last 20s (without overriding failure backoff).
+    await execute(this.env.DB, `UPDATE diary3_jobs SET next_at=0 WHERE name='xstats' AND next_at>0 AND next_at<=?`, now + 15 * 60_000 - 20_000);
     await runJob(this.env, 'xstats');
   }
 
@@ -95,4 +103,3 @@ export class D1Diary extends DurableObject<Env> {
     return d1Login(this.env.DB, ip, correct);
   }
 }
-

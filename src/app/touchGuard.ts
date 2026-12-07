@@ -1,13 +1,9 @@
 /**
  * iOS touch handling that CSS alone cannot do in a standalone web app.
  *
- * 1. Modern browsers use CSS overscroll-behavior for scroll boundaries. Only
- *    older browsers need the JS fallback that cancels boundary drags.
- * 2. System back gesture: WKWebView keeps its own edge-swipe navigation when
- *    there is history. Touches that start at the very edge are claimed before
- *    the system recogniser sees them; the app's own swipe-back (Stackflow)
- *    still receives them. The zone stays inside the page gutter so cards and
- *    buttons remain tappable.
+ * Avoids registering a global non-passive `touchstart` listener on browsers
+ * that support native `overscroll-behavior` outside iOS standalone mode,
+ * keeping compositor-thread scroll fast-path intact.
  */
 
 const EDGE_GUARD_PX = 12;
@@ -28,16 +24,22 @@ function findScroller(el: Element | null, axis: 'x' | 'y'): HTMLElement | null {
 
 export function installTouchGuard(): void {
   const nativeBoundaries = CSS.supports('overscroll-behavior-y', 'none');
+  const iosStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true
+    || (window.matchMedia('(display-mode: standalone)').matches && /iPhone|iPad|iPod/.test(navigator.userAgent));
+
+  // Modern non-iOS-standalone browsers need zero global non-passive touch listeners.
+  if (nativeBoundaries && !iosStandalone) return;
+
   let scroller: HTMLElement | null = null;
   let lastY = 0;
 
   document.addEventListener('touchstart', (event) => {
     const touch = event.touches[0];
     if (!touch || event.touches.length !== 1) return;
-    lastY = touch?.clientY ?? 0;
+    lastY = touch.clientY;
     const target = event.target as Element;
     if (!nativeBoundaries) scroller = findScroller(target, 'y');
-    const x = touch?.clientX ?? 0;
+    const x = touch.clientX;
     const nearEdge = x < EDGE_GUARD_PX || x > window.innerWidth - EDGE_GUARD_PX;
     if (nearEdge && !target.closest('button, a, input, textarea, select') && !findScroller(target, 'x')) event.preventDefault();
   }, { passive: false });

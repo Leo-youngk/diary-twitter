@@ -32,8 +32,13 @@ export function readEnvFile(name) {
   return values;
 }
 
-const token = readEnvFile('.env.local').CLOUDFLARE_API_TOKEN;
-if (!token) throw new Error('.env.local 里没有 CLOUDFLARE_API_TOKEN');
+let token;
+try {
+  token = readEnvFile('.env.local').CLOUDFLARE_API_TOKEN;
+} catch {
+  token = process.env.CLOUDFLARE_API_TOKEN;
+}
+if (!token) throw new Error('找不到 .env.local 且环境变量中没有 CLOUDFLARE_API_TOKEN');
 
 export const env = {
   ...process.env,

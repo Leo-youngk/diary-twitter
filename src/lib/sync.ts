@@ -1,4 +1,4 @@
-import { createMergeableStore, type MergeableContent, type MergeableChanges } from 'tinybase';
+import { createMergeableStore, type MergeableStore, type MergeableContent, type MergeableChanges } from 'tinybase';
 
 /** A row (including cell tombstones), or one profile value, with its CRDT clocks. */
 export interface SyncRecord { key: string; data: string; revision?: number }
@@ -25,7 +25,39 @@ function canonical(changes: MergeableChanges): string {
   return encodeJson(store.getMergeableContent());
 }
 
-/** One row's exact clocks, without canonicalizing every other row. */
+type DiffableStore = Pick<MergeableStore, 'getMergeableCellDiff' | 'getMergeableValueDiff'>;
+
+/**
+ * O(1) single-row record extraction directly from a MergeableStore, without
+ * cloning or hashing any other row in the store (crucial at 100k+ rows).
+ */
+export function extractRowRecord(store: DiffableStore, table: string, id: string): SyncRecord | null {
+  const diff = store.getMergeableCellDiff({ [table]: { [id]: {} } });
+  const row = diff[0][table]?.[0][id];
+  if (!row) return null;
+  return { key: `r:${table}:${id}`, data: canonical([diff, [{}], 1]) };
+}
+
+/** O(1) single-value record extraction directly from a MergeableStore. */
+export function extractValueRecord(store: DiffableStore, id: string): SyncRecord | null {
+  const vdiff = store.getMergeableValueDiff({ [id]: 0 });
+  const stamp = vdiff[0][id];
+  if (!stamp) return null;
+  const valuesStamp = vdiff[1] !== undefined ? [{ [id]: stamp }, vdiff[1]] : [{ [id]: stamp }];
+  return { key: `v:${id}`, data: canonical([[{}], valuesStamp as never, 1]) };
+}
+
+/** Extract a single key (`r:<table>:<id>` or `v:<id>`) directly in O(1). */
+export function extractKeyRecord(store: DiffableStore, key: string): SyncRecord | null {
+  if (key.startsWith('v:')) return extractValueRecord(store, key.slice(2));
+  if (key.startsWith('r:')) {
+    const [, table, id] = key.split(':');
+    if (table && id) return extractRowRecord(store, table, id);
+  }
+  return null;
+}
+
+/** One row's exact clocks from a MergeableContent snapshot, without canonicalizing other rows. */
 export function rowRecord(content: MergeableContent, table: string, id: string): SyncRecord | null {
   const [tables, values] = content;
   const rows = tables[0][table];

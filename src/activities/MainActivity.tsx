@@ -1,32 +1,31 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, type ComponentType } from 'react';
 import { useActivity, useFlow, useStack, type ActivityComponentType } from '@stackflow/react';
 import { AppScreen } from '@stackflow/plugin-basic-ui';
-import { useMainTab, type MainTab } from '@/app/mainTab';
+import { useMainTab, useVisitedTabs, type MainTab } from '@/app/mainTab';
 import { registerDesktopMainReturn } from '@/app/desktopPanel';
 import BottomNav from '@/components/BottomNav';
 import DesktopPanel from '@/components/DesktopPanel';
 import ProfilePanel from '@/components/ProfilePanel';
 import UpdatePrompt from '@/components/UpdatePrompt';
 import { cn } from '@/lib/utils';
-import AnalysisPane from '@/panes/AnalysisPane';
-import GoalsPane from '@/panes/GoalsPane';
 import HomePane from '@/panes/HomePane';
-import StatsPane from '@/panes/StatsPane';
 
-const PANES: Array<[MainTab, () => React.ReactElement]> = [
-  ['home', HomePane],
-  ['goals', GoalsPane],
-  ['analysis', AnalysisPane],
-  ['stats', StatsPane],
+const GoalsPane = lazy(() => import('@/panes/GoalsPane'));
+const AnalysisPane = lazy(() => import('@/panes/AnalysisPane'));
+const StatsPane = lazy(() => import('@/panes/StatsPane'));
+
+const PANES: Array<[MainTab, ComponentType<{ active?: boolean }>, boolean]> = [
+  // [tabKey, Component, keepMountedWhenHidden]
+  // Home & Goals stay mounted to preserve scroll position; heavy analytics unmount when hidden so they cost 0 CPU on Home.
+  ['home', HomePane, true],
+  ['goals', GoalsPane, true],
+  ['analysis', AnalysisPane, false],
+  ['stats', StatsPane, false],
 ];
 
-/**
- * A tab is mounted the first time it is opened and then stays mounted, only
- * hidden, so it keeps its scroll position and state when you switch away and
- * back — and startup only pays for the tab that is showing.
- */
 const MainActivity: ActivityComponentType<'Main'> = () => {
   const tab = useMainTab();
+  const opened = useVisitedTabs();
   const activity = useActivity();
   const stack = useStack();
   const flow = useFlow();
@@ -35,26 +34,26 @@ const MainActivity: ActivityComponentType<'Main'> = () => {
     const index = active.findIndex((item) => item.id === activity.id);
     if (index >= 0 && active.length > index + 1) flow.pop(active.length - index - 1, { animate: false });
   }), [activity.id, stack.activities, flow]);
-  const [opened, setOpened] = useState<MainTab[]>([tab]);
-  if (!opened.includes(tab)) setOpened([...opened, tab]);
 
   return (
     <AppScreen>
       <div className="relative flex h-full">
         <div className="relative h-full min-w-0 flex-1">
-        {PANES.filter(([key]) => opened.includes(key)).map(([key, Pane]) => (
-          <div
-            key={key}
-            data-pane={key}
-            className={cn('absolute inset-0', tab === key ? 'visible' : 'invisible pointer-events-none')}
-            aria-hidden={tab !== key}
-          >
-            <Pane />
-          </div>
-        ))}
-        <BottomNav />
-        <UpdatePrompt />
-        <ProfilePanel />
+          {PANES.filter(([key, , keepMounted]) => (keepMounted ? opened.includes(key) || tab === key : tab === key)).map(([key, Pane]) => (
+            <div
+              key={key}
+              data-pane={key}
+              className={cn('absolute inset-0', tab === key ? 'visible' : 'invisible pointer-events-none')}
+              aria-hidden={tab !== key}
+            >
+              <Suspense fallback={null}>
+                <Pane active={tab === key} />
+              </Suspense>
+            </div>
+          ))}
+          <BottomNav />
+          <UpdatePrompt />
+          <ProfilePanel />
         </div>
         <DesktopPanel />
       </div>

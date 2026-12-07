@@ -1,6 +1,8 @@
 import { Hono, type Context } from 'hono';
 import { BLOB_HASH_PATTERN } from '../src/lib/schema';
 import { bearer, issueToken, passphraseMatches, verifyToken } from './auth';
+import { databasePaused } from './d1';
+import { dueJobNames } from './jobs';
 import type { SyncRecord } from '../src/lib/sync';
 import type { Env } from './env';
 
@@ -124,6 +126,12 @@ app.onError((error, c) => {
 export default {
   fetch: app.fetch,
   scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    if (env.SPACE_ID) ctx.waitUntil(env.DIARY.get(env.DIARY.idFromName(env.SPACE_ID)).tasks());
+    if (!env.SPACE_ID) return;
+    ctx.waitUntil((async () => {
+      if (await databasePaused(env.DB)) return;
+      const due = await dueJobNames(env.DB, Date.now());
+      if (due.length === 0) return;
+      await env.DIARY.get(env.DIARY.idFromName(env.SPACE_ID!)).tasks();
+    })());
   },
 };

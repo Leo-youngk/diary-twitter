@@ -92,7 +92,7 @@ export default function ImageLightbox({ images, initialIndex, onClose }: ImageLi
       role="dialog"
       aria-modal="true"
       aria-label="图片预览"
-      className="fixed inset-0 z-[100] overflow-hidden bg-black/95 transition-opacity duration-200"
+      className="fixed inset-0 z-[100] touch-none overflow-hidden bg-black/95 transition-opacity duration-200"
       onClick={(e) => { e.stopPropagation(); onClose(); }}
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}

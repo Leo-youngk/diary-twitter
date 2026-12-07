@@ -117,20 +117,3 @@ export function DataDetails({ posts, now }: { posts: InsightPost[]; now: number 
   );
 }
 
-export function MethodSources({ noFeedback }: { noFeedback: InsightPost | null }) {
-  return (
-    <details className="mx-4 mt-4 text-[12px] leading-relaxed text-x-gray md:mx-6">
-      <summary className="cursor-pointer py-1 hover:text-x-fg">方法与案例来源</summary>
-      {noFeedback && <p className="mt-2">你的一条<a href={link(noFeedback)} target="_blank" rel="noopener noreferrer" className="text-x-blue">回复</a>有 {number.format(noFeedback.views)} 浏览，却没有公开互动。高浏览只能证明被看见过，还需要观察是否有人继续交流。</p>}
-      <p className="mt-2">X 按读者的历史互动推荐内容，会话页也单独排序回复。参与相关讨论是可尝试的读者入口；公开计数不能还原推荐权重。</p>
-      <p className="mt-2">独立开发者的 3 个月案例报告了 878 位 X 来源访客，但包含 Premium 和付费推广。另一项 35 次回复实验中，两条占了一半以上曝光。两者都不能证明“多回复必涨粉”。</p>
-      <p className="mt-2">本页先找你收到反馈的内容，再接到写作。关注变化只按实际观测区间计算；目前没有主页访问或逐帖关注数据，无法计算关注转化。</p>
-      <div className="mt-2 flex flex-col items-start gap-2 text-x-blue">
-        <a href="https://help.x.com/en/resources/recommender-systems/conversations-recommendations" target="_blank" rel="noopener noreferrer">X 官方会话推荐说明 ↗</a>
-        <a href="https://note.com/typingmusou_0412/n/na07823535aa9?hl=en" target="_blank" rel="noopener noreferrer">独立开发者的冷启动复盘 ↗</a>
-        <a href="https://rakeshreddy.dev/experiments/twitter-reply-experiment" target="_blank" rel="noopener noreferrer">35 次回复的实际结果 ↗</a>
-        <a href="https://github.com/Leo-youngk/diary-twitter/blob/master/docs/2026-10-04-cold-start-redesign.md" target="_blank" rel="noopener noreferrer">本次调研与设计依据 ↗</a>
-      </div>
-    </details>
-  );
-}

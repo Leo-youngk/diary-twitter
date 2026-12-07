@@ -1,15 +1,12 @@
-import { useSyncExternalStore } from 'react';
 import { Workbox } from 'workbox-window';
+import { hasPendingSync } from '@/data/connection';
+import { createStore } from './storeFactory';
 
 /**
- * Service worker registration and updates.
+ * Service worker registration and safe updates.
  *
- * A new version is installed in the background. Found right at launch, before
- * the first touch, it takes over at once; otherwise the main screen shows
- * 「有新版本」 and it takes over when that is tapped, or when the app comes
- * back after being away for a while — never in the middle of writing. The
- * reload restores the same screen (the URL carries it) and the local data is
- * already on disk.
+ * Never reloads while the user is composing/editing or has unuploaded edits;
+ * tracks both pointer and keyboard interaction during the launch window.
  */
 
 const MIN_AWAY_MS = 60_000;
@@ -17,21 +14,19 @@ const LAUNCH_WINDOW_MS = 5_000;
 const CHECK_EVERY_MS = 15 * 60_000;
 
 let wb: Workbox | null = null;
-let ready = false;
-const listeners = new Set<() => void>();
+const readyStore = createStore(false);
+let activeEditors = 0;
 
-function setReady(next: boolean): void {
-  ready = next;
-  listeners.forEach((listener) => listener());
+/** Mark an active editor (composer, post edit, reply box) so SW updates never reload mid-edit. */
+export function setEditorActive(active: boolean): void {
+  activeEditors = Math.max(0, activeEditors + (active ? 1 : -1));
 }
 
-/** True once a new version is installed and waiting to take over. */
-export function useUpdateReady(): boolean {
-  return useSyncExternalStore(
-    (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
-    () => ready,
-  );
+export function canAutoReload(): boolean {
+  return activeEditors === 0 && !hasPendingSync();
 }
+
+export const useUpdateReady = readyStore.useValue;
 
 /** Switch to the waiting version; the page reloads when it takes over. */
 export function applyUpdate(): void {
@@ -44,16 +39,22 @@ export function registerServiceWorker(): void {
   wb = workbox;
   let hiddenAt: number | null = null;
   const bootAt = Date.now();
-  let touched = false;
-  window.addEventListener('pointerdown', () => { touched = true; }, { once: true, capture: true });
+  let interacted = false;
+  const markInteracted = () => { interacted = true; };
+  window.addEventListener('pointerdown', markInteracted, { once: true, capture: true });
+  window.addEventListener('keydown', markInteracted, { once: true, capture: true });
 
   workbox.addEventListener('waiting', () => {
-    if (!touched && Date.now() - bootAt < LAUNCH_WINDOW_MS) workbox.messageSkipWaiting();
-    else setReady(true);
+    if (!interacted && Date.now() - bootAt < LAUNCH_WINDOW_MS && canAutoReload()) {
+      workbox.messageSkipWaiting();
+    } else {
+      readyStore.set(true);
+    }
   });
-  // Only a new version taking over reloads. The very first install also
-  // "takes control" (clients.claim), and reloading then would just flash the page.
-  workbox.addEventListener('controlling', (event) => { if (event.isUpdate) window.location.reload(); });
+  workbox.addEventListener('controlling', (event) => {
+    if (event.isUpdate && canAutoReload()) window.location.reload();
+    else if (event.isUpdate) readyStore.set(true);
+  });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
@@ -62,15 +63,13 @@ export function registerServiceWorker(): void {
     }
     const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
     hiddenAt = null;
-    if (ready && away >= MIN_AWAY_MS) {
+    if (readyStore.get() && away >= MIN_AWAY_MS && canAutoReload()) {
       workbox.messageSkipWaiting();
       return;
     }
-    // A resumed PWA does not navigate, so look for a new version now.
     void workbox.update();
   });
-  // An app left open for a long time still hears about new versions.
-  setInterval(() => { if (document.visibilityState === 'visible' && !ready) void workbox.update(); }, CHECK_EVERY_MS);
+  setInterval(() => { if (document.visibilityState === 'visible' && !readyStore.get()) void workbox.update(); }, CHECK_EVERY_MS);
 
   void workbox.register();
 }

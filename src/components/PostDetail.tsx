@@ -5,6 +5,7 @@ import { guardDesktopPanel } from '@/app/desktopPanel';
 import { haptic } from '@/app/haptics';
 import { useNav } from '@/app/nav';
 import { sharePost } from '@/app/postOps';
+import { setEditorActive } from '@/app/swUpdate';
 import { useBack } from '@/app/useBack';
 import { useKeyboardViewport } from '@/app/useKeyboardViewport';
 import { publishReply } from '@/app/publish';
@@ -18,12 +19,18 @@ import { ChannelLinks, ChannelMarks, ChannelStatuses } from '@/components/Channe
 import XMark from '@/components/XMark';
 import XDeliveryStatus from '@/components/XDeliveryStatus';
 import { fitsOnX, toggleLike } from '@/data/actions';
-import { usePost, useProfile, useReply, useReplyIds, useTweetStats, useXPost, useXSyncEnabled } from '@/data/hooks';
+import { usePost, useProfileIdentity, useReply, useReplyIds, useTweetStats, useXPost, useXSyncEnabled } from '@/data/hooks';
 import { cn, formatDateCN } from '@/lib/utils';
+
+const REPLY_DRAFT_PREFIX = 'diary-reply-draft:';
+
+function readReplyDraft(postId: string): string {
+  try { return sessionStorage.getItem(`${REPLY_DRAFT_PREFIX}${postId}`) ?? ''; } catch { return ''; }
+}
 
 function ReplyItem({ id, last }: { id: string; last: boolean }) {
   const reply = useReply(id);
-  const profile = useProfile();
+  const profile = useProfileIdentity();
   const x = useXPost(id);
   if (!reply) return null;
   return (
@@ -40,7 +47,7 @@ function ReplyItem({ id, last }: { id: string; last: boolean }) {
           <ChannelMarks id={id} size={11} />
         </div>
         <p className="mt-1 whitespace-pre-wrap break-words text-[calc(15px*var(--font-scale))] leading-[1.72] text-x-fg">{reply.content}</p>
-        <XDeliveryStatus id={id} requested={reply.xSync} x={x} table="replies" />
+        <XDeliveryStatus id={id} requested={reply.xSync} x={x} />
         <ChannelStatuses id={id} />
       </div>
     </div>
@@ -53,7 +60,7 @@ export default function PostDetail({ params, onBack, embedded = false }: {
   embedded?: boolean;
 }) {
   const post = usePost(params.postId);
-  const profile = useProfile();
+  const profile = useProfileIdentity();
   const replyIds = useReplyIds(params.postId);
   const x = useXPost(params.postId);
   const tweet = useTweetStats(x?.state === 'sent' ? x.link : undefined);
@@ -61,11 +68,31 @@ export default function PostDetail({ params, onBack, embedded = false }: {
   const { push } = useNav();
   const fallbackBack = useBack();
   const back = onBack ?? fallbackBack;
-  const [draft, setDraft] = useState('');
+  const [draftState, setDraftState] = useState<{ postId: string; text: string }>(() => ({
+    postId: params.postId,
+    text: readReplyDraft(params.postId),
+  }));
+  const draft = draftState.postId === params.postId ? draftState.text : readReplyDraft(params.postId);
+  const setDraft = (next: string) => setDraftState({ postId: params.postId, text: next });
   const [menuOpen, setMenuOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   useKeyboardViewport(hostRef, !embedded);
+
+  useEffect(() => {
+    try {
+      const key = `${REPLY_DRAFT_PREFIX}${params.postId}`;
+      if (draft) sessionStorage.setItem(key, draft);
+      else sessionStorage.removeItem(key);
+    } catch { /* ignore */ }
+  }, [params.postId, draft]);
+
+  const hasDraft = draft.trim().length > 0;
+  useEffect(() => {
+    if (!hasDraft) return;
+    setEditorActive(true);
+    return () => setEditorActive(false);
+  }, [hasDraft]);
 
   useEffect(() => {
     if (!embedded) return;
@@ -77,7 +104,6 @@ export default function PostDetail({ params, onBack, embedded = false }: {
     back();
   };
 
-  // Opened from a reply (我的 → 追加): bring that reply into view.
   useEffect(() => {
     if (!params.focusReply) return;
     scrollRef.current?.querySelector(`[data-reply="${params.focusReply}"]`)?.scrollIntoView({ block: 'center' });
@@ -98,6 +124,7 @@ export default function PostDetail({ params, onBack, embedded = false }: {
   const send = () => {
     if (!text) return;
     if (!publishReply(post.id, text)) return;
+    try { sessionStorage.removeItem(`${REPLY_DRAFT_PREFIX}${post.id}`); } catch { /* ignore */ }
     haptic('success');
     setDraft('');
   };
@@ -150,8 +177,8 @@ export default function PostDetail({ params, onBack, embedded = false }: {
                       <XLogo size={11} /> 查看推文
                     </a>
                   ) : (
-                    <span className={cn('inline-flex items-center gap-1', x.state === 'failed' && 'text-x-danger')}>
-                      <XLogo size={11} /> {x.state === 'failed' ? 'X 同步需要处理' : x.state === 'publishing' ? '正在核对发布结果' : '等待发到 X'}
+                    <span className={cn('inline-flex items-center gap-1', x.state === 'unknown' ? 'text-amber-600 dark:text-amber-400' : x.state === 'failed' && 'text-x-danger')}>
+                      <XLogo size={11} /> {x.state === 'unknown' ? 'X 结果未知，请先确认' : x.state === 'failed' ? 'X 同步失败' : x.state === 'publishing' ? '正在核对发布结果' : '等待发到 X'}
                     </span>
                   )}
                 </>
