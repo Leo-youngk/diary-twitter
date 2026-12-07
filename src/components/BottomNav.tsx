@@ -6,16 +6,15 @@ import { cn } from '@/lib/utils';
 import Icon, { type IconName } from './Icon';
 
 export const MAIN_TABS: Array<{ tab: MainTab; label: string; icon: IconName }> = [
-  { tab: 'home', label: '首页', icon: 'home' },
+  { tab: 'home', label: '随想', icon: 'home' },
   { tab: 'goals', label: '目标', icon: 'target' },
   { tab: 'analysis', label: '分析', icon: 'trend' },
   { tab: 'stats', label: '统计', icon: 'chart' },
 ];
 
 /**
- * Refined iOS floating translucent navigation bar.
- * Keeps compose integrated inside the bar silhouette without a protruding orb,
- * maintaining mobile sticky chrome comfortably under 15% of viewport height.
+ * Clean iOS-native edge-to-edge bottom navigation bar with a calm centered
+ * compose trigger and zero floating obstruction over timeline content.
  */
 export default function BottomNav() {
   const current = useMainTab();
@@ -33,13 +32,14 @@ export default function BottomNav() {
           else setMainTab(tab);
         }}
         aria-current={active ? 'page' : undefined}
+        aria-label={label}
         className={cn(
-          'pressable flex min-h-[44px] w-14 flex-col items-center justify-center gap-0.5 text-[10.5px] transition-colors duration-150',
-          active ? 'text-x-fg' : 'text-x-gray/85',
+          'pressable flex h-[48px] flex-1 flex-col items-center justify-center gap-0.5 transition-colors duration-150',
+          active ? 'text-x-fg' : 'text-x-gray/75',
         )}
       >
-        <Icon name={icon} size={21} filled={active && tab === 'home'} strokeWidth={active ? 2.1 : 1.65} />
-        <span className={cn('leading-none', active ? 'font-semibold' : 'font-normal')}>{label}</span>
+        <Icon name={icon} size={21} filled={active && tab === 'home'} strokeWidth={active ? 2.05 : 1.65} />
+        <span className={cn('text-[10px] leading-none', active ? 'font-semibold' : 'font-normal')}>{label}</span>
       </button>
     );
   };
@@ -48,24 +48,23 @@ export default function BottomNav() {
     <nav
       ref={setNavElement}
       aria-label="底部导航"
-      className="absolute inset-x-3.5 z-30 flex h-[56px] items-center justify-around rounded-[24px] border px-1 backdrop-blur-2xl will-change-transform md:hidden"
-      style={{
-        bottom: 'max(10px, calc(env(safe-area-inset-bottom) - 4px))',
-        background: 'var(--nav-bg)',
-        borderColor: 'var(--nav-border)',
-        boxShadow: 'var(--nav-shadow)',
-      }}
+      className="frosted absolute inset-x-0 bottom-0 z-30 border-t border-x-border/70 will-change-transform md:hidden"
+      style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
-      {MAIN_TABS.slice(0, 2).map(item)}
-      <button
-        type="button"
-        onClick={() => { haptic('medium'); push('Compose', {}); }}
-        className="pressable flex h-10 w-10 items-center justify-center rounded-full bg-x-fg text-x-dark shadow-sm transition-transform"
-        aria-label="写随想"
-      >
-        <Icon name="pencil" size={18} strokeWidth={1.9} />
-      </button>
-      {MAIN_TABS.slice(2).map(item)}
+      <div className="flex h-[54px] items-center justify-around px-2">
+        {MAIN_TABS.slice(0, 2).map(item)}
+        <div className="flex flex-1 items-center justify-center">
+          <button
+            type="button"
+            onClick={() => { haptic('medium'); push('Compose', {}); }}
+            className="pressable flex h-10 w-10 items-center justify-center rounded-full bg-x-darker text-x-fg ring-1 ring-inset ring-x-border/80 transition-colors active:bg-x-hover"
+            aria-label="写随想"
+          >
+            <Icon name="plus" size={20} strokeWidth={2} />
+          </button>
+        </div>
+        {MAIN_TABS.slice(2).map(item)}
+      </div>
     </nav>
   );
 }

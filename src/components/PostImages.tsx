@@ -18,7 +18,10 @@ function ImageTile({
     <button
       type="button"
       onClick={onClick}
-      className={cn('group relative block overflow-hidden bg-x-darker text-left', className)}
+      className={cn(
+        'group relative block overflow-hidden rounded-xl bg-x-darker text-left ring-1 ring-inset ring-x-border/60',
+        className,
+      )}
       aria-label="查看大图"
     >
       {failed ? (
@@ -42,9 +45,8 @@ function ImageTile({
 }
 
 /**
- * Editorial photo mosaic with zero-CLS aspect boxes:
- * 1 wide, 2 side-by-side, 3 asymmetric (1 tall left + 2 stacked right), 4 in 2x2.
- * Outer container clips with a single unified radius and hairline border.
+ * Calm editorial photo grid with individual rounded frames and zero-CLS aspect boxes:
+ * 1 wide rounded frame, 2 side-by-side, 3 square horizontal row, 4 in 2x2.
  */
 export default function PostImages({ images, large = false }: { images: string[]; large?: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
@@ -55,16 +57,15 @@ export default function PostImages({ images, large = false }: { images: string[]
     <>
       <div
         className={cn(
-          'mt-2.5 grid gap-[2px] overflow-hidden rounded-2xl border border-x-border/80 bg-x-border/50',
-          shown.length === 1 ? 'grid-cols-1' : 'grid-cols-2',
-          shown.length === 3 && 'grid-rows-2',
+          'mt-2.5 grid gap-1.5',
+          shown.length === 1 ? 'grid-cols-1' : shown.length === 3 ? 'grid-cols-3' : 'grid-cols-2',
         )}
       >
         {shown.map((ref, i) => {
           const tileClass = shown.length === 1
-            ? (large ? 'aspect-[4/3]' : 'aspect-[16/10]')
-            : shown.length === 3 && i === 0
-              ? 'row-span-2 h-full min-h-[180px]'
+            ? (large ? 'aspect-[4/3] rounded-2xl' : 'aspect-[16/10] rounded-2xl')
+            : shown.length === 3
+              ? 'aspect-square'
               : 'aspect-[4/3]';
           return (
             <ImageTile

@@ -1,4 +1,5 @@
 import { startTransition, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { countContiguousDay } from '@/lib/feedGroups';
 import PostRow from './PostRow';
 
 interface TimelineProps {
@@ -7,6 +8,9 @@ interface TimelineProps {
   empty?: React.ReactNode;
   /** Draws one row; posts by default. */
   renderRow?: (id: string) => React.ReactNode;
+  /** Optional YYYY-MM-DD lookup to insert quiet day-group headers in O(log N). */
+  getDay?: (id: string) => string;
+  renderDayHeader?: (day: string, count: number, isFirst: boolean) => React.ReactNode;
 }
 
 const INITIAL_ROWS = 16;
@@ -16,11 +20,18 @@ const PRELOAD_PX = 2000;
 const renderPost = (id: string) => <PostRow id={id} />;
 
 /**
- * Native browser scrolling + concurrent bottom-appended batches. Preserves iOS
- * flick momentum (never adjusts scrollTop while flicking) and resets batch
- * limit cleanly when search/filter shrinks the list.
+ * Native browser scrolling + concurrent bottom-appended batches + optional
+ * O(log N) day-group anchor headers. Preserves iOS flick momentum and resets
+ * batch limit cleanly when search/filter shrinks the list.
  */
-export default function Timeline({ ids, scrollRef, empty, renderRow = renderPost }: TimelineProps) {
+export default function Timeline({
+  ids,
+  scrollRef,
+  empty,
+  renderRow = renderPost,
+  getDay,
+  renderDayHeader,
+}: TimelineProps) {
   const [limit, setLimit] = useState(INITIAL_ROWS);
   const listRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -81,7 +92,23 @@ export default function Timeline({ ids, scrollRef, empty, renderRow = renderPost
   return (
     <>
       <div ref={listRef}>
-        {shown.map((id) => <div key={id}>{renderRow(id)}</div>)}
+        {shown.map((id, index) => {
+          let header: React.ReactNode = null;
+          if (getDay && renderDayHeader) {
+            const day = getDay(id);
+            const prevDay = index > 0 ? getDay(shown[index - 1]) : '';
+            if (day && day !== prevDay) {
+              const count = countContiguousDay(ids, index, getDay);
+              header = renderDayHeader(day, count, index === 0);
+            }
+          }
+          return (
+            <div key={id}>
+              {header}
+              {renderRow(id)}
+            </div>
+          );
+        })}
       </div>
       {hasMore && <div ref={sentinelRef} className="h-px" aria-hidden="true" />}
     </>

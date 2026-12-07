@@ -31,10 +31,12 @@ export interface PersonalDiaryStats {
   periodPosts: number;
   prevPeriodPosts: number;
   periodChars: number;
+  prevPeriodChars: number;
   activeDays: number;
   currentStreak: number;
   longestStreak: number;
   avgCharsPerPost: number;
+  prevAvgCharsPerPost: number;
   privateCount: number;
   publicCount: number;
   heatmap: HeatmapCell[];
@@ -94,6 +96,7 @@ export function computePersonalDiaryStats(
   let periodPosts = 0;
   let prevPeriodPosts = 0;
   let periodChars = 0;
+  let prevPeriodChars = 0;
   let privateCount = 0;
   let publicCount = 0;
 
@@ -116,6 +119,7 @@ export function computePersonalDiaryStats(
       timeCounts[bucketForHour(date.getHours())] += 1;
     } else if (key >= prevStart && key <= prevEnd) {
       prevPeriodPosts += 1;
+      prevPeriodChars += chars;
     }
   }
 
@@ -155,7 +159,7 @@ export function computePersonalDiaryStats(
     level: intensityLevel(cell.count, maxHeat),
   }));
 
-  // Daily series for the selected window (7 or 30 days).
+  // Daily series for the selected window (7 / 30 / 90 / 365 days).
   const dailySeries: Array<{ key: string; label: string; count: number; chars: number }> = [];
   let activeDays = 0;
   for (let i = 0; i < days; i += 1) {
@@ -183,10 +187,12 @@ export function computePersonalDiaryStats(
     periodPosts,
     prevPeriodPosts,
     periodChars,
+    prevPeriodChars,
     activeDays,
     currentStreak,
     longestStreak,
     avgCharsPerPost: periodPosts > 0 ? Math.round(periodChars / periodPosts) : 0,
+    prevAvgCharsPerPost: prevPeriodPosts > 0 ? Math.round(prevPeriodChars / prevPeriodPosts) : 0,
     privateCount,
     publicCount,
     heatmap,

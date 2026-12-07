@@ -1,10 +1,12 @@
-import { memo, useCallback, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState, type RefObject } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
 import { haptic } from '@/app/haptics';
 import { useMainTab } from '@/app/mainTab';
 import { toast } from '@/app/toast';
 import { useScrollChrome } from '@/app/scrollChrome';
 import Icon from '@/components/Icon';
+import PaneHeader from '@/components/PaneHeader';
+import PaneLayout from '@/components/PaneLayout';
 import ProgressRing from '@/components/ProgressRing';
 import {
   addGoal, carryOverGoals, deleteGoal, MAX_GOAL_LENGTH, renameGoal, restoreGoal, toggleGoal,
@@ -16,10 +18,9 @@ import { addDays, cn, formatDayCN, parseDateKey, relativeDayName } from '@/lib/u
 
 const HISTORY_PAGE = 60;
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
-// iOS zooms into text fields under 16px; goal text follows the font-size setting above that.
-const GOAL_FONT = { fontSize: 'max(16px, calc(16.5px * var(--font-scale)))' };
+const GOAL_GREEN = '#34a853';
+const GOAL_FONT = { fontSize: 'max(15.5px, calc(16px * var(--font-scale)))' };
 
-/** Return confirms, except while an input method is still composing (拼音 uses Return to commit). */
 function isEnter(e: React.KeyboardEvent): boolean {
   return e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229;
 }
@@ -46,8 +47,10 @@ function CheckButton({ goal, small = false, remaining = 0 }: { goal: Goal; small
       <span
         className={cn(
           'flex items-center justify-center rounded-full border-[1.75px] transition-all duration-150',
-          small ? 'h-[18px] w-[18px]' : 'h-[21px] w-[21px]',
-          goal.done ? 'border-x-blue bg-x-blue text-white' : 'border-x-gray/55 hover:border-x-fg/60',
+          small ? 'h-[18px] w-[18px]' : 'h-[22px] w-[22px]',
+          goal.done
+            ? 'border-emerald-500 bg-emerald-500 text-white'
+            : 'border-emerald-600/55 hover:border-emerald-500 dark:border-emerald-400/55',
           goal.done && tapped && 'check-pop',
         )}
       >
@@ -101,38 +104,55 @@ function GoalItem({ id, remaining }: { id: string; remaining: number }) {
   const goal = useGoal(id);
   const [editing, setEditing] = useState(false);
   if (!goal) return null;
+
+  if (goal.done && !editing) {
+    return (
+      <li className="mt-2.5 flex items-center gap-3 rounded-2xl bg-x-darker/60 px-3.5 py-3 ring-1 ring-inset ring-x-border/50 transition-colors">
+        <CheckButton goal={goal} remaining={remaining} />
+        <div className="min-w-0 flex-1 cursor-text" onClick={() => setEditing(true)}>
+          <p className="truncate text-[15px] font-medium text-x-fg/80">{goal.text}</p>
+          <p className="mt-0.5 text-[11.5px] text-x-gray/80">已完成</p>
+        </div>
+      </li>
+    );
+  }
+
   return (
-    <li className={cn('flex items-start gap-3 py-2.5 transition-opacity duration-200', goal.done && 'opacity-65')}>
-      <span className="-mt-1.5"><CheckButton goal={goal} remaining={remaining} /></span>
+    <li className="flex items-start gap-3 border-b border-x-border/50 py-3.5 last:border-b-0">
+      <span className="-mt-1"><CheckButton goal={goal} remaining={remaining} /></span>
       {editing ? (
         <GoalEditor goal={goal} onDone={() => setEditing(false)} />
       ) : (
-        <p
-          onClick={() => setEditing(true)}
-          style={GOAL_FONT}
-          className={cn(
-            'min-w-0 flex-1 cursor-text whitespace-pre-wrap break-words leading-[1.55] transition-colors',
-            goal.done ? 'text-x-gray line-through decoration-x-gray/55' : 'text-x-fg',
-          )}
-        >
-          {goal.text}
-        </p>
+        <div className="min-w-0 flex-1 cursor-text" onClick={() => setEditing(true)}>
+          <p style={GOAL_FONT} className="whitespace-pre-wrap break-words leading-[1.55] text-x-fg">
+            {goal.text}
+          </p>
+        </div>
       )}
     </li>
   );
 }
 
-function AddGoal({ day, placeholder }: { day: string; placeholder: string }) {
+function AddGoal({
+  day,
+  placeholder,
+  inputRef,
+}: {
+  day: string;
+  placeholder: string;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+}) {
   const [text, setText] = useState('');
   const commit = () => { if (addGoal(day, text)) { haptic('light'); setText(''); } };
   return (
-    <div className="flex items-start gap-3 py-2.5">
-      <span className="-mt-1.5 flex h-[40px] w-[40px] -m-2 shrink-0 items-center justify-center text-x-gray/75" aria-hidden="true">
-        <span className="flex h-[21px] w-[21px] items-center justify-center rounded-full border-[1.5px] border-dashed border-x-gray/45">
-          <Icon name="plus" size={11} strokeWidth={2.6} />
+    <div className="flex items-start gap-3 py-3.5">
+      <span className="-m-2 -mt-1 flex h-[40px] w-[40px] shrink-0 items-center justify-center text-x-gray/70" aria-hidden="true">
+        <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full border-[1.5px] border-dashed border-x-gray/45">
+          <Icon name="plus" size={11} strokeWidth={2.5} />
         </span>
       </span>
       <TextareaAutosize
+        ref={inputRef}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
@@ -146,13 +166,12 @@ function AddGoal({ day, placeholder }: { day: string; placeholder: string }) {
         enterKeyHint="done"
         maxLength={MAX_GOAL_LENGTH}
         style={GOAL_FONT}
-        className="min-w-0 flex-1 resize-none bg-transparent leading-[1.55] text-x-fg outline-none placeholder:text-x-gray/75"
+        className="min-w-0 flex-1 resize-none bg-transparent leading-[1.55] text-x-fg outline-none placeholder:text-x-gray/70"
       />
     </div>
   );
 }
 
-/** Offers the last day's unfinished goals while today's list is still empty. */
 function CarryOver({ today, progress }: { today: string; progress: ReadonlyMap<string, DayProgress> }) {
   const from = lastUnfinishedDay(progress, today);
   const ids = useGoalIds(from ?? '');
@@ -160,7 +179,7 @@ function CarryOver({ today, progress }: { today: string; progress: ReadonlyMap<s
   const pending = ids.filter((id) => store.getCell('goals', id, 'done') !== true);
   if (pending.length === 0) return null;
   return (
-    <div className="mt-3 flex items-center gap-3 rounded-xl border border-x-border/80 bg-x-darker/40 px-3.5 py-2.5">
+    <div className="mt-3 flex items-center gap-3 rounded-2xl bg-x-darker/55 px-4 py-3 ring-1 ring-inset ring-x-border/50">
       <p className="min-w-0 flex-1 text-[13.5px] text-x-gray">
         {relativeDayName(from, today)}还有 <span className="font-medium tabular-nums text-x-fg">{pending.length}</span> 件未完成
       </p>
@@ -172,7 +191,7 @@ function CarryOver({ today, progress }: { today: string; progress: ReadonlyMap<s
             toast('已带到今天');
           }
         }}
-        className="pressable shrink-0 whitespace-nowrap rounded-lg bg-x-fg px-3 py-1.5 text-[13px] font-medium text-x-dark"
+        className="pressable shrink-0 whitespace-nowrap rounded-full bg-x-fg px-3.5 py-1.5 text-[12.5px] font-medium text-x-dark"
       >
         带到今天
       </button>
@@ -180,7 +199,6 @@ function CarryOver({ today, progress }: { today: string; progress: ReadonlyMap<s
   );
 }
 
-/** Compact 7-day Apple Health–style ring strip showing personal weekly momentum. */
 function WeekStrip({
   today,
   progress,
@@ -197,7 +215,7 @@ function WeekStrip({
     [today],
   );
   return (
-    <div className="mt-5 grid grid-cols-7 gap-1 border-y border-x-border/70 py-3" aria-label="近 7 天完成节奏">
+    <div className="mt-7 grid grid-cols-7 gap-1 rounded-2xl bg-x-darker/45 px-2 py-3 ring-1 ring-inset ring-x-border/50" aria-label="近 7 天完成节奏">
       {days.map((day) => {
         const entry = progress.get(day);
         const isToday = day === today;
@@ -215,15 +233,15 @@ function WeekStrip({
             aria-label={`${formatDayCN(day)}${total > 0 ? `，完成 ${done}/${total}` : '，无记录'}`}
             className={cn(
               'flex flex-col items-center gap-1.5 rounded-xl py-1.5 transition-colors disabled:cursor-default',
-              active ? 'bg-x-darker' : (!isToday && total > 0 && 'hover:bg-x-hover'),
+              active ? 'bg-x-dark shadow-sm' : (!isToday && total > 0 && 'hover:bg-x-hover'),
             )}
           >
             <span className={cn('text-[11px]', isToday ? 'font-semibold text-x-fg' : 'text-x-gray')}>
               {isToday ? '今天' : weekday}
             </span>
             <span className="relative flex h-7 w-7 items-center justify-center">
-              <ProgressRing total={total} done={done} size={26} stroke={2.6} showEmpty />
-              {complete && <Icon name="check" size={11} strokeWidth={2.8} className="text-x-blue" />}
+              <ProgressRing total={total} done={done} size={26} stroke={2.6} color={GOAL_GREEN} showEmpty />
+              {complete && <Icon name="check" size={11} strokeWidth={2.8} className="text-emerald-600 dark:text-emerald-400" />}
             </span>
           </button>
         );
@@ -232,56 +250,60 @@ function WeekStrip({
   );
 }
 
-/** Today: calm personal daily focus list. */
 function Today({
   today,
   progress,
   selectedDay,
   onSelectDay,
+  addInputRef,
 }: {
   today: string;
   progress: ReadonlyMap<string, DayProgress>;
   selectedDay: string | null;
   onSelectDay: (day: string) => void;
+  addInputRef: RefObject<HTMLTextAreaElement | null>;
 }) {
   const ids = useGoalIds(today);
   const entry = progress.get(today);
+  const total = entry?.total ?? 0;
+  const done = entry?.done ?? 0;
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   const streak = perfectStreak(progress, today);
-  const complete = isComplete(entry);
-  const remaining = entry ? entry.total - entry.done : 0;
+  const remaining = total - done;
 
   return (
-    <section className="px-5 pt-7 md:px-7">
-      <div className="flex items-end justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-[13px] text-x-gray">
-            {formatDayCN(today)}
-            {streak >= 2 && <span className="tabular-nums"> · 连续 {streak} 天完成</span>}
-          </p>
-          <h1 className="mt-0.5 text-[28px] font-semibold leading-tight tracking-tight text-x-fg">今天</h1>
-        </div>
-        {entry && entry.total > 0 && (
-          <div className="relative mb-0.5 flex h-12 w-12 shrink-0 items-center justify-center" aria-label={`完成 ${entry.done}/${entry.total}`}>
-            <ProgressRing total={entry.total} done={entry.done} size={48} stroke={3.5} className="absolute inset-0" />
-            {complete
-              ? <Icon name="check" size={20} strokeWidth={2.6} className="text-x-blue" />
-              : <span className="text-[13px] font-semibold tabular-nums text-x-fg">{entry.done}/{entry.total}</span>}
+    <section className="px-5 pt-5 md:px-7">
+      <div className="flex flex-col items-center pb-5 pt-2">
+        <div className="relative flex h-[144px] w-[144px] items-center justify-center" aria-label={`今日进度 ${pct}%，完成 ${done}/${total}`}>
+          <ProgressRing total={total} done={done} size={144} stroke={10} color={GOAL_GREEN} showEmpty className="absolute inset-0" />
+          <div className="flex flex-col items-center text-center">
+            <span className="text-[11.5px] text-x-gray">今日进度</span>
+            <span className="mt-0.5 text-[34px] font-bold leading-none tracking-tight tabular-nums text-x-fg">{pct}%</span>
+            <span className="mt-1 text-[12px] tabular-nums text-x-gray">{done} / {total}</span>
           </div>
-        )}
+        </div>
+        <p className="mt-3 text-[12.5px] text-x-gray">
+          {formatDayCN(today)}
+          {streak >= 2 && <span className="tabular-nums text-emerald-600 dark:text-emerald-400"> · 连续 {streak} 天完成</span>}
+        </p>
       </div>
 
-      <WeekStrip today={today} progress={progress} selectedDay={selectedDay} onSelectDay={onSelectDay} />
-
-      <ul className="mt-4 divide-y divide-x-border/50">
+      <ul className="mt-2">
         {ids.map((id) => <GoalItem key={id} id={id} remaining={remaining} />)}
       </ul>
-      <div className={cn(ids.length > 0 && 'border-t border-x-border/50')}>
-        <AddGoal key={today} day={today} placeholder={ids.length === 0 ? '写下今天想完成的一件小事…' : '再加一条…'} />
+
+      <div className={cn(ids.length > 0 && 'mt-1 border-t border-x-border/50')}>
+        <AddGoal
+          key={today}
+          day={today}
+          inputRef={addInputRef}
+          placeholder={ids.length === 0 ? '写下今天想完成的一件小事…' : '添加目标…'}
+        />
       </div>
+
       {ids.length === 0 && <CarryOver today={today} progress={progress} />}
-      {complete && entry && entry.total > 0 && (
-        <p className="mt-4 text-[13px] text-x-blue">今天的目标已全部完成。</p>
-      )}
+
+      <WeekStrip today={today} progress={progress} selectedDay={selectedDay} onSelectDay={onSelectDay} />
     </section>
   );
 }
@@ -308,7 +330,6 @@ function HistoryGoalList({ day }: { day: string }) {
   );
 }
 
-/** One past day on a single quiet line; tap it to see (and still tick off) its goals. */
 const HistoryDay = memo(function HistoryDay({
   day,
   today,
@@ -324,16 +345,16 @@ const HistoryDay = memo(function HistoryDay({
 }) {
   const name = relativeDayName(day, today);
   return (
-    <li className="border-b border-x-border/70 last:border-b-0">
+    <li className="border-b border-x-border/60 last:border-b-0">
       <button
         type="button"
         onClick={() => onToggle(day)}
         aria-expanded={expanded}
         className="flex min-h-[48px] w-full items-center gap-3 px-5 py-3 text-left transition-colors active:bg-x-hover hover:bg-x-hover/60 md:px-7"
       >
-        <ProgressRing total={entry.total} done={entry.done} size={18} stroke={2.4} className="shrink-0" />
+        <ProgressRing total={entry.total} done={entry.done} size={18} stroke={2.4} color={GOAL_GREEN} className="shrink-0" />
         <span className="shrink-0 text-[14.5px] text-x-fg">{name === '昨天' ? '昨天' : formatDayCN(day)}</span>
-        <span className={cn('ml-auto shrink-0 text-[13px] tabular-nums', isComplete(entry) ? 'font-medium text-x-blue' : 'text-x-gray')}>
+        <span className={cn('ml-auto shrink-0 text-[13px] tabular-nums', isComplete(entry) ? 'font-medium text-emerald-600 dark:text-emerald-400' : 'text-x-gray')}>
           {entry.done}/{entry.total}
         </span>
         <Icon name="chevronRight" size={14} className={cn('shrink-0 text-x-gray transition-transform duration-150', expanded && 'rotate-90')} />
@@ -343,12 +364,13 @@ const HistoryDay = memo(function HistoryDay({
   );
 });
 
-/** 每日目标: today's calm list + 7-day rhythm strip + past days kept quietly underneath. */
 export default function GoalsPane() {
   const today = useToday();
   const progress = useGoalProgress();
   const scrollRef = useRef<HTMLDivElement>(null);
-  useScrollChrome(scrollRef, null, useMainTab() === 'goals');
+  const headerRef = useRef<HTMLElement>(null);
+  const addInputRef = useRef<HTMLTextAreaElement>(null);
+  useScrollChrome(scrollRef, headerRef, useMainTab() === 'goals');
   const [shown, setShown] = useState(HISTORY_PAGE);
   const [openDays, setOpenDays] = useState<Record<string, boolean>>({});
   const past = useMemo(
@@ -360,18 +382,44 @@ export default function GoalsPane() {
     setOpenDays((prev) => ({ ...prev, [day]: !prev[day] }));
   }, []);
 
+  const focusAddGoal = () => {
+    addInputRef.current?.focus();
+    addInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
   return (
-    <div ref={scrollRef} data-scroll-root className="relative h-full overflow-y-auto pb-28 md:pb-12">
+    <PaneLayout
+      scrollRef={scrollRef}
+      headerRef={headerRef}
+      className="pb-28 md:pb-12"
+      header={(
+        <PaneHeader
+          title="目标"
+          ref={headerRef}
+          right={(
+            <button
+              type="button"
+              onClick={focusAddGoal}
+              aria-label="添加今日目标"
+              className="pressable flex h-9 w-9 items-center justify-center rounded-full text-x-fg hover:bg-x-hover"
+            >
+              <Icon name="plus" size={20} strokeWidth={2} />
+            </button>
+          )}
+        />
+      )}
+    >
       <Today
         today={today}
         progress={progress}
         selectedDay={past.find((d) => openDays[d]) ?? null}
         onSelectDay={(day) => setOpenDays((prev) => ({ ...prev, [day]: true }))}
+        addInputRef={addInputRef}
       />
       {past.length > 0 && (
-        <section className="mt-9">
+        <section className="mt-8">
           <h2 className="px-5 pb-2 text-[12.5px] font-medium text-x-gray md:px-7">往日回顾</h2>
-          <ul className="border-t border-x-border/80">
+          <ul className="border-t border-x-border/60">
             {past.slice(0, shown).map((day) => (
               <HistoryDay
                 key={day}
@@ -392,6 +440,6 @@ export default function GoalsPane() {
           </ul>
         </section>
       )}
-    </div>
+    </PaneLayout>
   );
 }

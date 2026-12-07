@@ -19,22 +19,21 @@ export function Tile({
   tone?: 'positive' | 'negative' | 'neutral';
 }) {
   return (
-    <div className="rounded-xl border border-x-border/80 bg-x-darker/40 px-3.5 py-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <p className="truncate text-[12.5px] text-x-gray">{label}</p>
-        {delta && (
-          <span
-            className={cn(
-              'shrink-0 text-[11.5px] font-medium tabular-nums',
-              tone === 'positive' ? 'text-x-blue' : tone === 'negative' ? 'text-x-danger' : 'text-x-gray',
-            )}
-          >
-            {delta}
-          </span>
-        )}
-      </div>
-      <p className="mt-1 text-[23px] font-semibold leading-tight tracking-tight tabular-nums text-x-fg">{value}</p>
-      {note && <p className="mt-1 truncate text-[11.5px] text-x-gray">{note}</p>}
+    <div className="rounded-2xl bg-x-darker/55 px-4 py-3.5 ring-1 ring-inset ring-x-border/50">
+      <p className="text-[24px] font-semibold leading-tight tracking-tight tabular-nums text-x-fg">{value}</p>
+      <p className="mt-1 truncate text-[12.5px] text-x-gray">{label}</p>
+      {(delta || note) && (
+        <p
+          className={cn(
+            'mt-1 truncate text-[11.5px] tabular-nums',
+            delta
+              ? (tone === 'positive' ? 'font-medium text-emerald-600 dark:text-emerald-400' : tone === 'negative' ? 'font-medium text-x-danger' : 'text-x-gray')
+              : 'text-x-gray/85',
+          )}
+        >
+          {delta ?? note}
+        </p>
+      )}
     </div>
   );
 }
@@ -229,8 +228,8 @@ export function ActivityHeatmap({ cells }: { cells: readonly HeatmapCell[] }) {
   const shown = picked ?? cells[cells.length - 1];
 
   return (
-    <div className="rounded-xl border border-x-border/80 bg-x-darker/35 p-3.5">
-      <div className="flex items-baseline justify-between gap-2 text-[12.5px] text-x-gray tabular-nums">
+    <div className="rounded-2xl bg-x-darker/45 p-4 ring-1 ring-inset ring-x-border/50">
+      <div className="flex items-baseline justify-between gap-2 text-[12.5px] tabular-nums text-x-gray">
         <span>
           {formatDayCN(shown.day)} ·{' '}
           <strong className="font-semibold text-x-fg">{shown.count}</strong> 条
@@ -254,7 +253,7 @@ export function ActivityHeatmap({ cells }: { cells: readonly HeatmapCell[] }) {
                 onClick={() => setPicked(cell)}
                 aria-label={`${formatDayCN(cell.day)}，${cell.count} 条随想`}
                 className={cn(
-                  'h-[14px] w-[14px] rounded-[3px] transition-transform duration-100 sm:h-[16px] sm:w-[16px]',
+                  'h-[15px] w-[15px] rounded-[4px] transition-transform duration-100 sm:h-[16px] sm:w-[16px]',
                   HEAT_OPACITY[cell.level],
                   active && 'scale-115 ring-1 ring-x-fg',
                 )}
@@ -266,7 +265,7 @@ export function ActivityHeatmap({ cells }: { cells: readonly HeatmapCell[] }) {
       <div className="mt-2.5 flex items-center justify-end gap-1.5 text-[11px] text-x-gray">
         <span>少</span>
         {([0, 1, 2, 3, 4] as const).map((level) => (
-          <span key={level} className={cn('h-2.5 w-2.5 rounded-[2px]', HEAT_OPACITY[level])} />
+          <span key={level} className={cn('h-2.5 w-2.5 rounded-[3px]', HEAT_OPACITY[level])} />
         ))}
         <span>多</span>
       </div>

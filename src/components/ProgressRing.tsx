@@ -10,6 +10,7 @@ export default function ProgressRing({
   size,
   stroke = 3,
   showEmpty = false,
+  color = 'rgb(var(--color-x-blue))',
   className,
 }: {
   total: number;
@@ -17,6 +18,7 @@ export default function ProgressRing({
   size: number;
   stroke?: number;
   showEmpty?: boolean;
+  color?: string;
   className?: string;
 }) {
   if (total <= 0 && !showEmpty) return null;
@@ -32,7 +34,7 @@ export default function ProgressRing({
         fill="none"
         stroke="var(--color-x-border)"
         strokeWidth={stroke}
-        opacity={total > 0 ? 1 : 0.65}
+        opacity={total > 0 ? 0.85 : 0.6}
       />
       {ratio > 0 && (
         <circle
@@ -40,7 +42,7 @@ export default function ProgressRing({
           cy={size / 2}
           r={r}
           fill="none"
-          stroke="rgb(var(--color-x-blue))"
+          stroke={color}
           strokeWidth={stroke}
           strokeLinecap="round"
           strokeDasharray={circumference}

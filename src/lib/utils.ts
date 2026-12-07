@@ -74,6 +74,24 @@ export function formatDayCN(key: string): string {
   return `${date.getMonth() + 1}月${date.getDate()}日 ${WEEKDAY_CN[date.getDay()]}`;
 }
 
+/** 10:24 */
+export function formatClockTime(dateString: string): string {
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** 1月21日 · 10:24 (includes year when not current year) */
+export function formatShortDateTimeCN(dateString: string, now: Date = new Date()): string {
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return '';
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const prefix = date.getFullYear() === now.getFullYear()
+    ? `${date.getMonth() + 1}月${date.getDate()}日`
+    : `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+  return `${prefix} · ${time}`;
+}
+
 /** 今天 / 昨天 / 明天, or 9月28日. */
 export function relativeDayName(key: string, today: string): string {
   const diff = daysBetween(today, key);
@@ -81,5 +99,9 @@ export function relativeDayName(key: string, today: string): string {
   if (diff === -1) return '昨天';
   if (diff === 1) return '明天';
   const date = parseDateKey(key);
+  const todayDate = parseDateKey(today);
+  if (date.getFullYear() !== todayDate.getFullYear()) {
+    return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+  }
   return `${date.getMonth() + 1}月${date.getDate()}日`;
 }
